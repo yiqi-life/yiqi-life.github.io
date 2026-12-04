@@ -1,0 +1,175 @@
+import { html, raw } from '../../lib/html.js?v=b84567f95c';
+import { CURRENCIES } from '../../lib/money.js?v=b84567f95c';
+import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=b84567f95c';
+import { icon } from '../icons.js?v=b84567f95c';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=b84567f95c';
+import { pageHead } from './shared.js?v=b84567f95c';
+
+export const title = '設定';
+
+const notifSupported = () => typeof window !== 'undefined' && 'Notification' in window;
+
+export function render(ctx) {
+  const { repo, prefs, me } = ctx;
+  const demo = repo.mode() === 'demo';
+  const cloud = !!ctx.cloud;
+  const perm = notifSupported() ? Notification.permission : 'unsupported';
+  const permText = { granted: '已允許', denied: '已封鎖（需到瀏覽器網站設定中修改）', default: '尚未詢問', unsupported: '這個瀏覽器不支援通知' }[perm];
+  const kb = Math.round(repo.storageBytes() / 1024);
+  return html`${pageHead('設定', '個人資料、偏好、提醒、隱私與資料管理')}
+    <div class="settings">
+      <section class="card" aria-labelledby="s-acc">
+        <h2 id="s-acc">帳號與登入狀態</h2>
+        <div class="profile-row">${avatar(me, { size: 48 })}<div><strong>${me.name}</strong><p class="muted small">${cloud ? '雲端同步帳號（免密碼）' : demo ? '示範帳號（未登入）' : '本機帳號（未登入）'}</p></div>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="edit-profile">${icon('edit', { size: 16 })} 編輯個人資料</button></div>
+        ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>你的帳號沒有 Email 或密碼，是<strong>記在這個瀏覽器裡</strong>的。如果清除瀏覽器資料、使用無痕模式或按下「登出」，就<strong>無法再回到這個帳號</strong>（你在群組裡新增的內容仍會保留給其他成員）。換手機或電腦用的「裝置登入連結」還在製作中。</span></p>`
+          : html`<p class="notice">${icon('info', { size: 16 })} <span>目前<strong>沒有連接任何雲端帳號或伺服器</strong>：沒有真正的登入、密碼或跨裝置同步。所有資料只存在這個瀏覽器的 localStorage。</span></p>`}
+        ${demo ? html`<h3 class="sub-head">切換示範身分</h3>
+          <p class="muted small">用不同成員的身分操作，可以測試回覆行程、權限與群組隔離。這只在示範模式提供。</p>
+          <ul class="identity-list">${repo.demoUsers().map((u) => html`<li>${avatar(u, { size: 28 })}<span>${u.name}</span>${u.id === me.id ? html`<span class="tag tag-accent">目前身分</span>` : html`<button type="button" class="btn btn-ghost btn-sm" data-action="switch-user" data-id="${u.id}">${icon('swap', { size: 14 })} 切換</button>`}</li>`)}</ul>` : ''}
+      </section>
+
+      <section class="card" aria-labelledby="s-pref">
+        <h2 id="s-pref">偏好</h2>
+        <div class="form-grid">
+          ${select({ label: '每週第一天', name: 'weekStart', value: prefs.weekStart, attrs: 'data-change="pref" data-type="number"', options: [[0, '星期日'], [1, '星期一']] })}
+          ${select({ label: '外觀', name: 'theme', value: prefs.theme, attrs: 'data-change="pref"', options: [['light', '明亮（預設）'], ['dark', '深色'], ['system', '跟隨手機或電腦的設定']] })}
+          ${select({ label: '新帳目預設幣別', name: 'currency', value: prefs.currency, attrs: 'data-change="pref"', options: Object.values(CURRENCIES).map((c) => [c.code, `${c.name}（${c.code}）`]), hint: '統計與結算一律換算為新台幣' })}
+          ${select({ label: '新增資料預設可見範圍', name: 'defaultVisibility', value: prefs.defaultVisibility, attrs: 'data-change="pref"', options: [['group', '所有成員'], ['private', '只有我']], hint: '適用於群組中的行程與待辦；資料卡一律預設「只有我」' })}
+        </div>
+        <p class="muted small">日期與時間一律以台北時間（UTC+8）顯示。</p>
+      </section>
+
+      <section class="card" aria-labelledby="s-rem">
+        <h2 id="s-rem">提醒與通知</h2>
+        <div class="form-grid">${select({ label: '新行程預設提醒', name: 'defaultReminder', value: prefs.defaultReminder ?? '', attrs: 'data-change="pref" data-type="reminder"', options: REMINDERS.map(([v, l]) => [v ?? '', l]) })}</div>
+        <ul class="facts">
+          <li><strong>站內通知</strong>：行程、帳目、待辦有變動時，會在右上角鈴鐺記錄給相關成員。${cloud ? html`通知會同步到每位成員的帳號，但手機推播還在製作中，目前<strong>要打開 App 才看得到</strong>，也不會寄出 Email 或簡訊。` : html`這些通知只存在這台裝置，<strong>不會寄出 Email、簡訊或推播</strong>。`}</li>
+          <li><strong>行程提醒</strong>：只有在這個 App 開著時才會檢查並跳出站內提醒；關閉分頁後不會提醒。</li>
+          <li><strong>瀏覽器通知權限</strong>：${permText}。App 不會自動詢問，只有你按下面的按鈕才會詢問。</li>
+        </ul>
+        <div class="btn-pair">
+          ${perm === 'default' ? html`<button type="button" class="btn btn-secondary" data-action="ask-notify">允許瀏覽器通知</button>` : ''}
+          ${perm === 'granted' ? html`<div class="check-field"><input type="checkbox" id="bn" data-change="browser-notify" ${prefs.browserNotify ? raw('checked') : ''}><label for="bn">App 開啟時，行程提醒也用瀏覽器通知顯示</label></div>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="test-notify">傳送測試通知</button>` : ''}
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="s-priv">
+        <h2 id="s-priv">隱私</h2>
+        <div class="check-field"><input type="checkbox" id="mask" data-change="mask" ${prefs.maskSensitive ? raw('checked') : ''}><label for="mask">遮蔽標記為「敏感」的資料卡內容<span class="hint">需要時再點「顯示」，避免旁人瞄到</span></label></div>
+        <ul class="facts">
+          <li>群組資料彼此隔離：只有該群組的成員看得到該群組的內容。</li>
+          <li>個人空間只有你看得到；群組內標示「只有我」的行程、待辦與資料卡，管理員也看不到。</li>
+          ${cloud ? html`<li>資料存放在 Supabase 雲端資料庫（東京機房），傳輸全程 HTTPS 加密。誰能看、誰能改由<strong>資料庫的權限規則</strong>檢查，不是只靠畫面隱藏；附件存在私人儲存空間，只有群組成員能透過短時效連結開啟。</li>` : html`<li>示範版的權限檢查在瀏覽器端執行，資料沒有加密。正式上線需要伺服器端驗證與加密儲存。</li>`}
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="s-data">
+        <h2 id="s-data">資料管理</h2>
+        <p class="muted small">${cloud ? `這台裝置目前載入的資料約 ${kb} KB（不含附件）。` : `本機資料大小約 ${kb} KB（瀏覽器上限通常約 5 MB，附件會佔用較多空間）。`}</p>
+        <div class="data-actions">
+          <div><strong>匯出我的資料</strong><p class="muted small">下載 JSON 檔，只包含目前身分看得到的資料。若所在環境不允許下載（例如嵌入的網頁），請改用複製。</p><div class="btn-pair"><button type="button" class="btn btn-secondary btn-sm" data-action="export">${icon('download', { size: 16 })} 匯出 JSON</button><button type="button" class="btn btn-ghost btn-sm" data-action="export-copy">複製 JSON</button></div></div>
+          ${demo ? html`<div><strong>重設示範資料</strong><p class="muted small">清除所有變更，回到初始示範內容。</p><button type="button" class="btn btn-ghost btn-sm" data-action="reset-demo">重設示範資料</button></div>` : ''}
+          ${cloud ? html`<div><strong>登出這台裝置</strong><p class="muted small">沒有密碼可以再登入：登出後<strong>這個帳號就回不來了</strong>，群組裡會留下你的名字與你新增的內容。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="sign-out">登出</button></div>` : html`<div><strong>刪除所有本機資料</strong><p class="muted small">清空這個瀏覽器中的所有資料並回到歡迎畫面。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="wipe">${icon('trash', { size: 16 })} 刪除所有資料</button></div>`}
+        </div>
+        <details class="dev-tools"><summary>測試工具</summary>
+          <div class="check-field"><input type="checkbox" id="simfail" data-change="simfail" ${repo.store.simulateFailure ? raw('checked') : ''}><label for="simfail">模擬儲存失敗<span class="hint">開啟後所有儲存都會失敗，用來檢查錯誤提示與重試流程。重新整理頁面後自動關閉。</span></label></div>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="s-about" id="about">
+        <h2 id="s-about">關於這個版本與限制</h2>
+        <ul class="facts">
+          ${cloud ? html`<li>你正在使用<strong>雲端同步版</strong>：資料存在雲端，群組成員之間會即時同步；離線時的變更會在恢復連線後自動送出（右上角會顯示同步狀態）。</li>
+          <li>還沒有：換裝置登入、手機推播通知、刪除帳號。邀請是用連結，App 不會替你寄出 Email 或簡訊。</li>`
+          : html`<li>「一起生活」目前是<strong>單機示範版</strong>：可完整操作，資料會在重新整理後保留，但只存在這個瀏覽器。</li>
+          <li>沒有真正的登入、跨裝置同步、邀請寄送、Email／推播通知或雲端附件儲存。</li>`}
+          <li>結算只做記錄，<strong>不會發起任何轉帳或扣款</strong>。外幣匯率需手動輸入。</li>
+          <li>重複行程的參與回覆套用於整個系列；每月重複遇到沒有該日期的月份（如 31 號）會略過。</li>
+        </ul>
+      </section>
+    </div>`;
+}
+
+function editProfile(ctx) {
+  const { repo } = ctx;
+  const me = repo.currentUser();
+  openDialog({
+    title: '編輯個人資料', size: 'modal-sm',
+    body: html`<div class="form-grid">${field({ label: '名稱', name: 'name', value: me.name, required: true, attrs: 'maxlength="20" autocomplete="off"' })}
+      ${field({ label: '頭像文字（1–2 字）', name: 'avatar', value: me.avatar, attrs: 'maxlength="4"' })}
+      <fieldset class="field field-wide"><legend>頭像顏色</legend><div class="color-grid">${GROUP_COLORS.map((c) => html`<span class="color-opt"><input type="radio" id="pc_${c.id}" name="color" value="${c.id}" ${c.id === me.color ? raw('checked') : ''}><label for="pc_${c.id}"><span class="swatch" style="background:${c.value}"></span>${c.label}</label></span>`)}</div></fieldset></div>`,
+    onSubmit: (fd) => { repo.updateProfile({ name: fd.get('name'), avatar: fd.get('avatar'), color: fd.get('color') }); toast('已更新個人資料'); return true; },
+  });
+}
+
+export const actions = {
+  'edit-profile': (el, ctx) => editProfile(ctx),
+  'switch-user': (el, ctx) => {
+    const r = attempt(() => ctx.repo.switchUser(el.dataset.id));
+    if (r.ok) { ctx.ui.spaceId = null; ctx.ui.revealed.clear(); toast(`已切換為「${ctx.repo.currentUser().name}」（示範身分）`); ctx.go('overview'); }
+  },
+  'ask-notify': async (el, ctx) => {
+    if (!notifSupported()) return;
+    let p;
+    try { p = await Notification.requestPermission(); } catch { toast('這個環境不允許瀏覽器通知，App 會使用站內通知', { type: 'info' }); return; }
+    toast(p === 'granted' ? '已允許瀏覽器通知' : p === 'denied' ? '你拒絕了通知權限，App 會改用站內通知' : '尚未決定通知權限', { type: p === 'granted' ? 'success' : 'info' });
+    if (p === 'granted') attempt(() => ctx.repo.updatePrefs({ browserNotify: true }));
+    ctx.refresh();
+  },
+  'test-notify': () => {
+    try { new Notification('一起生活', { body: '這是測試通知。行程提醒只會在 App 開著時出現。' }); toast('已送出測試通知'); } catch { toast('無法顯示瀏覽器通知', { type: 'error' }); }
+  },
+  export: (el, ctx) => {
+    const data = ctx.repo.exportMyData();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `一起生活-匯出-${ctx.today}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast('已嘗試下載匯出檔；如果沒有出現檔案，請改用「複製 JSON」', { type: 'info' });
+  },
+  'export-copy': async (el, ctx) => {
+    const text = JSON.stringify(ctx.repo.exportMyData(), null, 2);
+    try { await navigator.clipboard.writeText(text); toast(`已複製 JSON（約 ${Math.ceil(text.length / 1024)} KB）到剪貼簿`); }
+    catch { toast('這個環境不允許自動複製', { type: 'error' }); }
+  },
+  'reset-demo': async (el, ctx) => {
+    if (await confirmDialog({ title: '重設示範資料？', danger: true, confirmLabel: '重設', message: '你在示範中新增、修改或刪除的所有內容都會被清除，無法復原。', details: ['回到預設的家庭、伴侶、東京旅行與個人空間資料', '目前身分會改回「林予安」'] })) {
+      const r = attempt(() => ctx.repo.initDemo(), '已重設示範資料');
+      if (r.ok) { ctx.ui.spaceId = null; ctx.go('overview'); }
+    }
+  },
+  'sign-out': async (el, ctx) => {
+    const pending = ctx.cloud.store.hasPending;
+    const ok = await confirmDialog({
+      title: '確定要登出這台裝置？', danger: true, confirmLabel: '我了解，登出',
+      message: '你的帳號沒有 Email 或密碼，登出後就無法再登入這個帳號，也無法再看到群組內容。',
+      details: [pending ? '還有變更尚未送到雲端，登出後這些變更會遺失' : '建議先「匯出 JSON」留一份備份', '群組裡你新增的內容會保留，其他成員仍看得到', '之後可以重新建立帳號，再請管理員邀請你加入'],
+    });
+    if (!ok) return;
+    try { await ctx.cloud.signOutEverywhere(); } catch { /* 離線時也要能登出這台裝置 */ }
+    try { localStorage.removeItem(ctx.cloud.AUTH_KEY); } catch { /* 忽略 */ }
+    location.hash = '#/overview';
+    location.reload();
+  },
+  wipe: async (el, ctx) => {
+    if (await confirmDialog({ title: '刪除所有本機資料？', danger: true, confirmLabel: '永久刪除', message: '這個瀏覽器中的所有群組、行程、帳目、待辦、資料卡與附件都會被刪除，無法復原。', details: ['建議先匯出備份', '不影響其他裝置（示範版本來就沒有同步）'] })) {
+      attempt(() => ctx.repo.clearAll(), '已刪除所有本機資料');
+      location.hash = '#/overview';
+    }
+  },
+};
+export const changes = {
+  pref: (el, ctx) => {
+    let v = el.value;
+    if (el.dataset.type === 'number') v = Number(v);
+    if (el.dataset.type === 'reminder') v = v === '' ? null : Number(v);
+    if (!attempt(() => ctx.repo.updatePrefs({ [el.name]: v }), '已儲存偏好').ok) ctx.refresh();
+  },
+  'browser-notify': (el, ctx) => attempt(() => ctx.repo.updatePrefs({ browserNotify: el.checked }), el.checked ? '已開啟瀏覽器提醒' : '已關閉瀏覽器提醒'),
+  mask: (el, ctx) => attempt(() => ctx.repo.updatePrefs({ maskSensitive: el.checked }), '已更新隱私設定'),
+  simfail: (el, ctx) => { ctx.repo.store.simulateFailure = el.checked; toast(el.checked ? '已開啟「模擬儲存失敗」：接下來的儲存都會失敗' : '已關閉模擬儲存失敗', { type: 'info' }); ctx.refresh(); },
+};

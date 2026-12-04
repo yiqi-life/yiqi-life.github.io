@@ -1,0 +1,238 @@
+// 共用 UI：對話框、確認、提示訊息與表單欄位。
+import { html, raw, render } from '../lib/html.js?v=b84567f95c';
+import { icon } from './icons.js?v=b84567f95c';
+import { colorValue } from '../data/model.js?v=b84567f95c';
+
+let fid = 0;
+const nextId = (name) => `f_${String(name).replace(/[^\w-]/g, '')}_${++fid}`;
+
+// ───────── 提示訊息（aria-live） ─────────
+export function toast(message, { type = 'success', actionLabel, onAction, duration = 5000 } = {}) {
+  const region = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  const sym = type === 'error' ? '⚠' : type === 'info' ? 'ℹ' : '✓';
+  el.innerHTML = render(html`<span class="toast-sym" aria-hidden="true">${sym}</span><span class="toast-msg">${message}</span>${actionLabel ? html`<button type="button" class="btn btn-ghost btn-sm toast-action">${actionLabel}</button>` : ''}<button type="button" class="icon-btn toast-close" aria-label="關閉提示">${icon('x', { size: 16 })}</button>`);
+  const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); };
+  el.querySelector('.toast-close').onclick = close;
+  if (actionLabel) el.querySelector('.toast-action').onclick = () => { close(); onAction?.(); };
+  region.appendChild(el);
+  if (duration) setTimeout(close, duration);
+}
+
+export function errorMessage(err) {
+  if (!err) return '發生未知錯誤';
+  if (['ValidationError', 'AccessError', 'StorageError'].includes(err.name)) return err.message;
+  console.error(err);
+  return '發生未預期的錯誤，請再試一次';
+}
+
+/** 執行資料操作並統一處理錯誤 */
+export function attempt(fn, success) {
+  try {
+    const r = fn();
+    if (success) toast(typeof success === 'function' ? success(r) : success);
+    return { ok: true, value: r };
+  } catch (e) {
+    toast(errorMessage(e) + (e.name === 'StorageError' ? '（資料未儲存，可再試一次）' : ''), { type: 'error', duration: 7000 });
+    return { ok: false, error: e };
+  }
+}
+
+// ───────── 對話框 ─────────
+const openDialogs = new Set();
+/** 換頁、換空間或換身分時關閉所有對話框，避免殘留其他空間的內容 */
+export function closeAllDialogs() { [...openDialogs].reverse().forEach((a) => a.close(null)); }
+/**
+ * openDialog：建立 <dialog>，處理防重複送出、欄位錯誤、失敗重試。
+ * onSubmit(formData, form, api) 回傳 false 可保持開啟；丟出 ValidationError 會標示欄位。
+ */
+export function openDialog({
+  title, subtitle = '', body, submitLabel = '儲存', cancelLabel = '取消', danger = false, size = '',
+  onSubmit, hideSubmit = false, footer = null, actions = {}, onInput, onChange, onClose, initialFocus,
+}) {
+  const dlg = document.createElement('dialog');
+  dlg.className = `modal ${size}`;
+  const titleId = nextId('dlgtitle');
+  dlg.setAttribute('aria-labelledby', titleId);
+  dlg.innerHTML = render(html`
+    <form class="modal-form" novalidate>
+      <header class="modal-head">
+        <div><h2 id="${titleId}" class="modal-title">${title}</h2>${subtitle ? html`<p class="modal-sub">${subtitle}</p>` : ''}</div>
+        <button type="button" class="icon-btn" data-dlg="close" aria-label="關閉對話框">${icon('x')}</button>
+      </header>
+      <div class="modal-body"></div>
+      <div class="form-error" role="alert" hidden></div>
+      <footer class="modal-foot">
+        <div class="foot-extra"></div>
+        <button type="button" class="btn btn-ghost" data-dlg="close">${hideSubmit ? '關閉' : cancelLabel}</button>
+        ${hideSubmit ? '' : html`<button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-submit>${submitLabel}</button>`}
+      </footer>
+    </form>`);
+  const form = dlg.querySelector('form');
+  const bodyEl = dlg.querySelector('.modal-body');
+  const errBox = dlg.querySelector('.form-error');
+  const submitBtn = dlg.querySelector('[data-submit]');
+  let busy = false;
+  let closed = false;
+  let resolveDone;
+  const done = new Promise((r) => { resolveDone = r; });
+
+  const api = {
+    el: dlg, form,
+    setBody(content) { bodyEl.innerHTML = render(content); },
+    setFooter(content) { dlg.querySelector('.foot-extra').innerHTML = render(content); },
+    close(result) {
+      if (closed) return;
+      closed = true;
+      openDialogs.delete(api);
+      dlg.close();
+      dlg.remove();
+      onClose?.(result);
+      resolveDone(result);
+    },
+    clearErrors() {
+      errBox.hidden = true; errBox.textContent = '';
+      dlg.querySelectorAll('[data-error-for]').forEach((e) => { e.textContent = ''; });
+      dlg.querySelectorAll('[aria-invalid="true"]').forEach((e) => e.removeAttribute('aria-invalid'));
+    },
+    showError(err) {
+      const fields = err?.fields || {};
+      let first = null;
+      for (const [k, msg] of Object.entries(fields)) {
+        const slot = dlg.querySelector(`[data-error-for="${k}"]`);
+        if (slot) slot.textContent = msg;
+        const input = dlg.querySelector(`[name="${k}"]`) || slot?.closest('.field')?.querySelector('input,select,textarea');
+        if (input) { input.setAttribute('aria-invalid', 'true'); first ||= input; }
+      }
+      const unshown = Object.entries(fields).filter(([k]) => !dlg.querySelector(`[data-error-for="${k}"]`)).map(([, v]) => v);
+      let msg = errorMessage(err);
+      if (unshown.length) msg = unshown.join('；');
+      if (err?.name === 'StorageError') msg += '。資料尚未儲存，你可以再按一次「' + (submitLabel) + '」重試。';
+      errBox.textContent = msg;
+      errBox.hidden = false;
+      (first || errBox).focus?.();
+      if (!first) errBox.scrollIntoView({ block: 'nearest' });
+    },
+    done,
+  };
+  if (body != null) api.setBody(body);
+  if (footer) api.setFooter(footer);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (busy || !onSubmit) return;
+    busy = true;
+    api.clearErrors();
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.setAttribute('aria-busy', 'true'); submitBtn.dataset.label = submitBtn.textContent; submitBtn.textContent = '儲存中…'; }
+    try {
+      await new Promise((r) => setTimeout(r, 120)); // 讓「儲存中」狀態可被看見
+      const res = await onSubmit(new FormData(form), form, api);
+      if (res !== false) api.close(res ?? true);
+    } catch (err) {
+      api.showError(err);
+    } finally {
+      busy = false;
+      if (submitBtn && !closed) { submitBtn.disabled = false; submitBtn.removeAttribute('aria-busy'); submitBtn.textContent = submitBtn.dataset.label; }
+    }
+  });
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dlg]');
+    if (b && dlg.contains(b)) {
+      const name = b.dataset.dlg;
+      if (name === 'close') { api.close(null); return; }
+      if (actions[name]) { e.preventDefault(); actions[name](b, api, e); }
+    }
+    if (e.target === dlg) api.close(null); // 點背景關閉
+  });
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); api.close(null); });
+  if (onInput) dlg.addEventListener('input', (e) => onInput(e, api));
+  if (onChange) dlg.addEventListener('change', (e) => onChange(e, api));
+  document.body.appendChild(dlg);
+  openDialogs.add(api);
+  dlg.showModal();
+  const focusEl = (initialFocus && dlg.querySelector(initialFocus)) || dlg.querySelector('.modal-body input:not([type=hidden]):not([type=checkbox]):not([type=radio]), .modal-body select, .modal-body textarea');
+  (focusEl || dlg.querySelector('.modal-head .icon-btn')).focus();
+  return api;
+}
+
+/** 確認對話框：回傳 Promise<boolean> */
+export function confirmDialog({ title, message, details = [], confirmLabel = '確定', danger = false, cancelLabel = '取消' }) {
+  const d = openDialog({
+    title, size: 'modal-sm', submitLabel: confirmLabel, cancelLabel, danger,
+    body: html`<div class="confirm-body">${message ? html`<p>${message}</p>` : ''}${details.length ? html`<ul class="impact-list">${details.map((x) => html`<li>${x}</li>`)}</ul>` : ''}</div>`,
+    onSubmit: () => true,
+    initialFocus: '[data-dlg="close"]',
+  });
+  d.el.querySelector('.modal-foot [data-dlg="close"]').focus();
+  return d.done.then((r) => r === true);
+}
+
+/** 選擇對話框（例如重複行程的修改範圍）：回傳選項 value 或 null */
+export function chooseDialog({ title, message, options }) {
+  const d = openDialog({
+    title, size: 'modal-sm', hideSubmit: true,
+    body: html`${message ? html`<p class="muted">${message}</p>` : ''}<div class="choice-list">${options.map((o, i) => html`
+      <button type="button" class="choice" data-dlg="pick" data-i="${i}"><strong>${o.label}</strong>${o.description ? html`<span>${o.description}</span>` : ''}</button>`)}</div>`,
+    actions: { pick: (b, api) => api.close(options[Number(b.dataset.i)].value) },
+  });
+  d.el.querySelector('.choice')?.focus();
+  return d.done;
+}
+
+// ───────── 表單欄位 ─────────
+const errSlot = (name) => html`<p class="field-error" data-error-for="${name}" aria-live="polite"></p>`;
+
+export function field({ label, name, type = 'text', value = '', required = false, hint = '', placeholder = '', attrs = '', wide = false, prefix = '' }) {
+  const id = nextId(name);
+  return html`<div class="field ${wide ? 'field-wide' : ''}">
+    <label for="${id}">${label}${required ? html`<span class="req" aria-hidden="true"> *</span>` : ''}</label>
+    <div class="${prefix ? 'input-prefix' : ''}">${prefix ? html`<span aria-hidden="true">${prefix}</span>` : ''}
+    <input id="${id}" name="${name}" type="${type}" value="${value ?? ''}" ${required ? raw('required aria-required="true"') : ''} placeholder="${placeholder}" ${raw(attrs)} ${hint ? raw(`aria-describedby="${id}_h"`) : ''}></div>
+    ${hint ? html`<p class="hint" id="${id}_h">${hint}</p>` : ''}${errSlot(name)}</div>`;
+}
+
+export function textarea({ label, name, value = '', hint = '', rows = 3, placeholder = '', max = 1000 }) {
+  const id = nextId(name);
+  return html`<div class="field field-wide"><label for="${id}">${label}</label>
+    <textarea id="${id}" name="${name}" rows="${rows}" maxlength="${max}" placeholder="${placeholder}">${value ?? ''}</textarea>
+    ${hint ? html`<p class="hint">${hint}</p>` : ''}${errSlot(name)}</div>`;
+}
+
+export function select({ label, name, options, value = '', hint = '', required = false, attrs = '', wide = false }) {
+  const id = nextId(name);
+  return html`<div class="field ${wide ? 'field-wide' : ''}"><label for="${id}">${label}${required ? html`<span class="req" aria-hidden="true"> *</span>` : ''}</label>
+    <select id="${id}" name="${name}" ${raw(attrs)}>${options.map(([v, l]) => html`<option value="${v ?? ''}" ${String(v ?? '') === String(value ?? '') ? raw('selected') : ''}>${l}</option>`)}</select>
+    ${hint ? html`<p class="hint">${hint}</p>` : ''}${errSlot(name)}</div>`;
+}
+
+export function checkbox({ label, name, checked = false, hint = '', value = 'on', attrs = '' }) {
+  const id = nextId(name);
+  return html`<div class="check-field"><input type="checkbox" id="${id}" name="${name}" value="${value}" ${checked ? raw('checked') : ''} ${raw(attrs)}>
+    <label for="${id}">${label}${hint ? html`<span class="hint">${hint}</span>` : ''}</label></div>`;
+}
+
+export function radios({ legend, name, options, value, hint = '', inline = true }) {
+  return html`<fieldset class="field field-wide radios ${inline ? 'inline' : ''}"><legend>${legend}</legend>
+    <div class="radio-row">${options.map(([v, l, h]) => {
+      const id = nextId(name);
+      return html`<div class="radio-opt"><input type="radio" id="${id}" name="${name}" value="${v}" ${String(v) === String(value) ? raw('checked') : ''}><label for="${id}"><span>${l}</span>${h ? html`<small>${h}</small>` : ''}</label></div>`;
+    })}</div>${hint ? html`<p class="hint">${hint}</p>` : ''}${errSlot(name)}</fieldset>`;
+}
+
+// ───────── 小元件 ─────────
+export function avatar(user, { size = 28, title = true } = {}) {
+  return html`<span class="avatar" style="--av:${colorValue(user.color)};--s:${size}px" ${title ? html`title="${user.name}"` : ''} aria-hidden="true">${user.avatar || user.name?.slice(0, 1) || '?'}</span>`;
+}
+export function person(user, extra = '') {
+  return html`<span class="person">${avatar(user, { size: 22 })}<span>${user.name}${extra}</span></span>`;
+}
+export function empty({ icon: ic = '🌿', title, text = '', action = '' }) {
+  return html`<div class="empty"><div class="empty-icon" aria-hidden="true">${ic}</div><p class="empty-title">${title}</p>${text ? html`<p class="empty-text">${text}</p>` : ''}${action}</div>`;
+}
+export function badge(text, kind = '') { return html`<span class="badge ${kind ? `badge-${kind}` : ''}">${text}</span>`; }
+export function progress(ratio, { label, level = 'ok' }) {
+  const pct = Math.max(0, Math.min(1, ratio)) * 100;
+  return html`<div class="progress progress-${level}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ratio * 100)}" aria-label="${label}"><span style="width:${pct.toFixed(1)}%"></span></div>`;
+}

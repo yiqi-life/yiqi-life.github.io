@@ -1,0 +1,531 @@
+// 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
+import { html, render as toHTML } from '../lib/html.js?v=b84567f95c';
+import { fmtDateTime, monthOf } from '../lib/dates.js?v=b84567f95c';
+import { createRepo } from '../data/repo.js?v=b84567f95c';
+import { createStore, MemoryStorage } from '../data/store.js?v=b84567f95c';
+import { buildSeed } from '../data/seed.js?v=b84567f95c';
+import { colorValue, PURPOSES } from '../data/model.js?v=b84567f95c';
+import { icon } from './icons.js?v=b84567f95c';
+import { toast, openDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=b84567f95c';
+import {
+  openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
+} from './forms.js?v=b84567f95c';
+import { occFromKey } from './views/shared.js?v=b84567f95c';
+import * as overview from './views/overview.js?v=b84567f95c';
+import * as calendar from './views/calendar.js?v=b84567f95c';
+import * as money from './views/money.js?v=b84567f95c';
+import * as tasks from './views/tasks.js?v=b84567f95c';
+import * as vault from './views/vault.js?v=b84567f95c';
+import * as groups from './views/groups.js?v=b84567f95c';
+import * as settings from './views/settings.js?v=b84567f95c';
+import * as cloud from '../data/cloud.js?v=b84567f95c';
+
+// ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
+let storageWarning = '';
+function pickStorage() {
+  try {
+    const k = '__yiqi_probe';
+    window.localStorage.setItem(k, '1');
+    window.localStorage.removeItem(k);
+    return window.localStorage;
+  } catch {
+    storageWarning = '這個瀏覽器不允許網站儲存資料（可能是無痕模式或封鎖了網站資料），重新整理後資料會消失。';
+    return new MemoryStorage();
+  }
+}
+// 有雲端登入狀態時改用雲端資料；否則沿用本機（示範／本機帳號）
+let bootError = null;
+async function pickStore() {
+  if (cloud.cloudConfigured() && cloud.hasCloudSession()) {
+    try {
+      const state = await cloud.fetchState();
+      if (state) return cloud.createCloudStore(state);
+      localStorage.removeItem(cloud.AUTH_KEY); // 登入狀態已失效
+    } catch (e) {
+      bootError = e;
+      return createStore({ storage: new MemoryStorage() });
+    }
+  }
+  return createStore({ storage: pickStorage() });
+}
+const store = await pickStore();
+const repo = createRepo({ store, buildSeed });
+const isCloud = () => store.mode === 'cloud';
+const OPEN_SPACE_KEY = 'yiqi-open-space';   // 加入群組後重新整理，要切換到的群組
+const FLASH_KEY = 'yiqi-flash';             // 重新整理後要顯示的訊息
+const INVITE_KEY = 'yiqi-invite';           // 歡迎畫面上尚未使用的邀請連結
+const session = { // sessionStorage 在部分瀏覽器設定下會丟出錯誤
+  get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 忽略 */ } },
+  remove: (k) => { try { sessionStorage.removeItem(k); } catch { /* 忽略 */ } },
+};
+
+const more = {
+  title: '更多',
+  render: (ctx) => html`<div class="page-head"><div><h1 class="page-title" tabindex="-1">更多</h1></div></div>
+    <ul class="more-list card">${[['groups', 'users', '群組', '成員、邀請、權限與分類'], ['vault', 'folder', '重要資料', '地址、聯絡、訂位、保固'], ['settings', 'settings', '設定', '個人資料、提醒、隱私、匯出']].map(([r, ic, t, s]) => html`
+      <li><a href="#/${r}" class="more-item">${icon(ic)}<span><strong>${t}</strong><small>${s}</small></span>${icon('chevronR', { size: 18 })}</a></li>`)}
+      <li><button type="button" class="more-item" data-action="open-notifications">${icon('bell')}<span><strong>站內通知</strong><small>${ctx.repo.unreadCount()} 則未讀</small></span>${icon('chevronR', { size: 18 })}</button></li></ul>`,
+};
+const VIEWS = { overview, calendar, money, tasks, vault, groups, settings, more };
+const NAV = [
+  ['overview', 'home', '總覽'], ['calendar', 'calendar', '行事曆'], ['money', 'wallet', '記帳'], ['tasks', 'check', '待辦'],
+  ['vault', 'folder', '重要資料'], ['groups', 'users', '群組'], ['settings', 'settings', '設定'],
+];
+const MOBILE_NAV = [['overview', 'home', '總覽'], ['calendar', 'calendar', '行事曆'], ['money', 'wallet', '記帳'], ['tasks', 'check', '待辦'], ['more', 'more', '更多']];
+
+const ui = {
+  route: 'overview', spaceId: null, month: null, groupId: null, revealed: new Set(),
+  cal: { view: 'month', cursor: null, selected: null, listMode: 'upcoming', filters: { categoryId: '', memberId: '', status: 'all' } },
+  money: { tab: 'list', filters: { type: '', categoryId: '', payerId: '', memberId: '' } },
+  tasks: { tab: 'tasks', filters: { assigneeId: '', due: 'all', status: 'open' } },
+};
+const ctx = { repo, ui, refresh: scheduleRender, go, switchSpace, flash: null, cloud: isCloud() ? { store, ...cloud } : null };
+
+function go(route, { tab } = {}) {
+  if (route === 'money' && tab) ui.money.tab = tab;
+  if (location.hash === `#/${route}`) { renderNow(); focusTitle(); } else location.hash = `#/${route}`;
+}
+function switchSpace(id, { silent = false } = {}) {
+  if (id === ui.spaceId) return;
+  closeAllDialogs();
+  ui.spaceId = id;
+  ui.revealed.clear();
+  ui.money.filters = { type: '', categoryId: '', payerId: '', memberId: '' };
+  ui.cal.filters = { categoryId: '', memberId: '', status: 'all' };
+  ui.tasks.filters.assigneeId = '';
+  repo.rememberSpace(id);
+  scheduleRender();
+  const s = repo.getSpace(id);
+  announce(`已切換到「${s.name}」`);
+  if (!silent) toast(`已切換到 ${s.icon} ${s.name}`, { type: 'info', duration: 2500 });
+}
+function announce(text) { const el = document.getElementById('sr-live'); if (el) { el.textContent = ''; setTimeout(() => { el.textContent = text; }, 50); } }
+
+// ───────── 版面 ─────────
+function spaceButton(space, cls) {
+  return html`<button type="button" class="space-btn ${cls}" data-action="open-switcher" aria-haspopup="dialog" aria-label="目前空間：${space.name}，點擊切換群組">
+    <span class="sb-icon" aria-hidden="true">${space.icon}</span><span class="sb-text"><strong>${space.name}</strong><small>${space.kind === 'personal' ? '個人・只有你' : `${PURPOSES[space.purpose]}・${space.memberCount} 人・${space.role === 'admin' ? '管理員' : '成員'}`}</small></span>${icon('chevronD', { size: 16 })}</button>`;
+}
+// 同步狀態小標籤（狀態改變時直接更新這個元素，不重繪整頁）
+const SYNC_TEXT = { synced: ['已同步', 'ok'], syncing: ['同步中…', 'busy'], offline: ['離線', 'warn'], error: ['同步失敗', 'bad'] };
+function syncPill(st) {
+  const [text, tone] = SYNC_TEXT[st.state] || SYNC_TEXT.synced;
+  const extra = st.pending && st.state !== 'synced' ? `・${st.pending} 項待送出` : '';
+  const tip = st.state === 'offline' ? '目前連不上雲端，變更會在恢復連線後自動送出。點擊立即重試。'
+    : st.state === 'error' ? `${st.error || '雲端拒絕了變更'}。點擊重新載入雲端資料。` : '資料會自動和雲端同步。點擊重新載入。';
+  return html`<button type="button" id="sync-pill" class="sync-pill sync-${tone}" data-action="sync-retry" title="${tip}" aria-label="同步狀態：${text}${extra}。${tip}"><span class="sync-dot" aria-hidden="true"></span><span class="sync-text">${text}${extra}</span></button>`;
+}
+function updateSyncPill(st) {
+  const el = document.getElementById('sync-pill');
+  if (el) el.outerHTML = toHTML(syncPill(st));
+}
+
+function layout(content, space, me) {
+  const unread = repo.unreadCount();
+  const demo = repo.mode() === 'demo';
+  const active = (r) => (ui.route === r || (r === 'more' && ['vault', 'groups', 'settings'].includes(ui.route)));
+  return html`<a href="#main" class="skip-link">跳到主要內容</a>
+  <div class="shell" style="--accent:${colorValue(space.color)}">
+    <aside class="sidebar" aria-label="主選單">
+      <a href="#/overview" class="brand"><span class="brand-mark" aria-hidden="true">一</span>一起生活</a>
+      ${spaceButton(space, 'side')}
+      <nav aria-label="主要頁面"><ul class="side-nav">${NAV.map(([r, ic, l]) => html`<li><a href="#/${r}" class="nav-link ${ui.route === r ? 'on' : ''}" ${ui.route === r ? html`aria-current="page"` : ''}>${icon(ic)}<span>${l}</span></a></li>`)}</ul></nav>
+      <div class="side-foot">
+        <button type="button" class="nav-link" data-action="open-notifications">${icon('bell')}<span>站內通知</span>${unread ? html`<span class="count-badge">${unread}<span class="sr-only"> 則未讀</span></span>` : ''}</button>
+        <a href="#/settings" class="me-link">${avatar(me, { size: 30 })}<span><strong>${me.name}</strong><small>${isCloud() ? '雲端同步・免密碼帳號' : demo ? '示範模式・未登入' : '本機帳號・未登入'}</small></span></a>
+      </div>
+    </aside>
+    <div class="main-col">
+      <header class="topbar">
+        ${spaceButton(space, 'top')}
+        <div class="top-actions">
+          ${isCloud() ? syncPill(store.status) : ''}
+          ${space.archived ? '' : html`<button type="button" class="btn btn-primary btn-sm desk-only" data-action="quick-add">${icon('plus', { size: 16 })} 新增</button>`}
+          <button type="button" class="icon-btn bell" data-action="open-notifications" aria-label="站內通知${unread ? `，${unread} 則未讀` : ''}">${icon('bell')}${unread ? html`<span class="dot-badge" aria-hidden="true">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
+          <a href="#/settings" class="mob-only me-mini" aria-label="設定與個人資料">${avatar(me, { size: 30 })}</a>
+        </div>
+      </header>
+      ${demo || storageWarning ? html`<div class="mode-banner" role="note">${icon('info', { size: 16 })}<span>${storageWarning || html`<strong>示範模式</strong>：未登入、未同步，資料只存在這個瀏覽器。你目前的身分是「${me.name}」。`} <a href="#/settings">了解限制</a></span></div>` : ''}
+      ${space.archived ? html`<div class="mode-banner archived" role="note">${icon('archive', { size: 16 })}<span>「${space.name}」已封存，內容為唯讀。${space.role === 'admin' ? html`<button type="button" class="link-btn inline" data-action="unarchive" data-id="${space.id}">取消封存</button>` : '只有管理員可以取消封存。'}</span></div>` : ''}
+      <main id="main" tabindex="-1" class="main">${content}</main>
+    </div>
+    <nav class="bottom-nav" aria-label="主要頁面">${MOBILE_NAV.map(([r, ic, l]) => html`<a href="#/${r}" class="bn-link ${active(r) ? 'on' : ''}" ${active(r) ? html`aria-current="page"` : ''}>${icon(ic, { size: 22 })}<span>${l}</span></a>`)}</nav>
+    ${space.archived ? '' : html`<button type="button" class="fab" data-action="quick-add" aria-label="快速新增">${icon('plus', { size: 26 })}</button>`}
+  </div>`;
+}
+
+// 透過邀請連結打開、但還沒有帳號時：先顯示是哪個群組邀請你
+function inviteCard() {
+  const inv = ui.invite;
+  if (!inv) return '';
+  if (inv.loading) return html`<div class="ob-invite" role="status">正在讀取邀請內容…</div>`;
+  if (inv.error) return html`<div class="ob-invite bad" role="alert"><strong>這個邀請連結無法使用</strong><br>${inv.error}<br><small>你仍然可以先建立自己的帳號。</small></div>`;
+  const p = inv.preview;
+  return html`<div class="ob-invite" role="note"><span class="ob-invite-icon" aria-hidden="true">${p.group_icon}</span><span><strong>你被邀請加入「${p.group_name}」</strong><br><small>目前 ${p.member_count} 位成員。輸入你的稱呼建立帳號後，就會自動加入。</small></span></div>`;
+}
+
+function cloudOnboarding() {
+  const joining = ui.invite?.preview;
+  return html`<main class="onboard" id="main">
+    <div class="ob-card">
+      <div class="brand big"><span class="brand-mark" aria-hidden="true">一</span>一起生活</div>
+      <h1>${joining ? '歡迎加入！' : '和家人、伴侶、室友一起管理生活'}</h1>
+      ${inviteCard()}
+      ${joining ? '' : html`<p class="lead">共享行事曆、記帳分攤、預算、待辦家務、採買清單與重要資料。每個群組的資料彼此獨立，個人空間只有你看得到。</p>
+      <ul class="ob-points"><li>📅 行程與參與回覆</li><li>💰 分攤與結算建議</li><li>🎯 預算與月度回顧</li><li>🧹 家務輪值與採買</li></ul>`}
+      <form class="ob-blank ob-primary" data-form="start-cloud" novalidate>
+        <h2>${joining ? '建立帳號並加入' : '建立我的帳號'}</h2>
+        ${field({ label: '你的稱呼（其他成員會看到）', name: 'name', required: true, placeholder: '例如：小安', attrs: 'maxlength="20" autocomplete="nickname"' })}
+        <button type="submit" class="btn btn-primary btn-lg">${joining ? `建立帳號並加入「${ui.invite.preview.group_name}」` : '建立帳號，開始使用'}</button>
+        <p class="muted small">不需要 Email 或密碼。資料存在雲端，群組成員之間會即時同步。</p>
+      </form>
+      <div class="ob-honest" role="note"><strong>請先知道：</strong>帳號會記在<strong>這個瀏覽器</strong>裡。如果清除瀏覽器資料、或使用無痕模式，就會回不到這個帳號。換手機或電腦的「裝置登入連結」還在製作中，目前請在常用的那台裝置上使用。</div>
+      ${storageWarning ? html`<p class="notice">${storageWarning}</p>` : ''}
+      <details class="ob-more"><summary>只想先試試看？</summary>
+        <div class="ob-actions">
+          <button type="button" class="btn btn-secondary" data-action="start-demo">使用示範資料體驗</button>
+          <p class="muted small">示範資料只存在這個瀏覽器，不會上傳，也不會和其他人同步。</p>
+        </div>
+      </details>
+    </div></main>`;
+}
+
+function cloudErrorScreen(err) {
+  return html`<main class="onboard" id="main"><div class="ob-card">
+    <h1>暫時連不上雲端</h1><p class="lead">${err.message}</p>
+    <p>你的資料都還在雲端，沒有遺失。請確認網路連線後再試一次。</p>
+    <button type="button" class="btn btn-primary" data-action="reload-page">重新連線</button></div></main>`;
+}
+
+function onboarding() {
+  if (cloud.cloudConfigured()) return cloudOnboarding();
+  return html`<main class="onboard" id="main">
+    <div class="ob-card">
+      <div class="brand big"><span class="brand-mark" aria-hidden="true">一</span>一起生活</div>
+      <h1>和家人、伴侶、室友一起管理生活</h1>
+      <p class="lead">共享行事曆、記帳分攤、預算、待辦家務、採買清單與重要資料。每個群組的資料彼此獨立，個人空間只有你看得到。</p>
+      <ul class="ob-points"><li>📅 行程與參與回覆</li><li>💰 分攤與結算建議</li><li>🎯 預算與月度回顧</li><li>🧹 家務輪值與採買</li></ul>
+      <div class="ob-honest" role="note"><strong>先說清楚：</strong>這是單機示範版。沒有真正的帳號登入、雲端同步、邀請寄送或推播通知；資料只存在這個瀏覽器的 localStorage，重新整理後會保留，清除瀏覽器資料後會消失。</div>
+      ${storageWarning ? html`<p class="notice">${storageWarning}</p>` : ''}
+      <div class="ob-actions">
+        <button type="button" class="btn btn-primary btn-lg" data-action="start-demo">使用示範資料體驗（推薦）</button>
+        <p class="muted small">內含「家庭」、「我們倆」、「東京旅行」三個群組與個人空間，可切換成員身分測試權限。</p>
+      </div>
+      <form class="ob-blank" data-form="start-blank" novalidate>
+        <h2>或從空白開始</h2>
+        ${field({ label: '你的稱呼', name: 'name', required: true, placeholder: '例如：小安', attrs: 'maxlength="20" autocomplete="nickname"' })}
+        <button type="submit" class="btn btn-secondary">建立本機帳號</button>
+        <p class="muted small">只會在這個瀏覽器建立你的個人空間，不需要 Email 或密碼。</p>
+      </form>
+    </div></main>`;
+}
+
+function errorScreen(err) {
+  return html`<main class="onboard" id="main"><div class="ob-card">
+    <h1>無法讀取本機資料</h1><p class="lead">${err.message}</p>
+    <p>你可以清除這個瀏覽器中「一起生活」的資料後重新開始。這個動作會刪除目前無法讀取的內容。</p>
+    <button type="button" class="btn btn-danger" data-action="wipe-broken">清除並重新開始</button></div></main>`;
+}
+
+// ───────── 繪製 ─────────
+let pending = false;
+function scheduleRender() { if (!pending) { pending = true; queueMicrotask(() => { pending = false; renderNow(); }); } }
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === 'light' || theme === 'dark') root.dataset.theme = theme; else delete root.dataset.theme;
+}
+
+function renderNow() {
+  const root = document.getElementById('app');
+  const active = document.activeElement;
+  const focusSel = active && root.contains(active) ? focusSelector(active) : null;
+  // 雲端資料在背景更新時，保留正在輸入中的文字
+  const typing = focusSel && active.matches('input:not([type=checkbox]):not([type=radio]), textarea') ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
+  if (bootError) { root.innerHTML = toHTML(cloudErrorScreen(bootError)); return; }
+  if (repo.loadError) { root.innerHTML = toHTML(errorScreen(repo.loadError)); return; }
+  if (!repo.isReady()) { applyTheme('light'); root.innerHTML = toHTML(onboarding()); document.title = '歡迎・一起生活'; return; }
+  try { if (!ui.spaceId) throw new Error(); repo.getSpace(ui.spaceId); } catch { ui.spaceId = repo.defaultSpaceId(); }
+  const space = repo.getSpace(ui.spaceId);
+  const me = repo.currentUser();
+  const prefs = repo.getPrefs();
+  applyTheme(prefs.theme);
+  document.documentElement.style.setProperty('--accent', colorValue(space.color)); // 對話框在 .shell 外，也要套用群組主題色
+  Object.assign(ctx, { space, me, prefs, today: repo.today() });
+  ui.month ||= monthOf(ctx.today);
+  const view = VIEWS[ui.route] || overview;
+  let content;
+  try { content = view.render(ctx); } catch (e) {
+    content = html`<div class="card">${empty({ icon: '⚠️', title: '這個頁面暫時無法顯示', text: errorMessage(e) })}</div>`;
+  }
+  root.innerHTML = toHTML(layout(content, space, me));
+  ctx.flash = null;
+  document.title = `${view.title}・${space.name}｜一起生活`;
+  if (focusSel) {
+    const el = root.querySelector(focusSel);
+    el?.focus();
+    if (el && typing && 'value' in el) {
+      el.value = typing.value;
+      try { el.setSelectionRange(typing.start, typing.end); } catch { /* 部分欄位類型不支援 */ }
+    }
+  }
+}
+function focusSelector(el) {
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  const a = el.getAttribute('data-action') || el.getAttribute('data-change');
+  if (!a) return null;
+  const attrs = ['data-action', 'data-change', 'data-id', 'data-tab', 'data-v', 'data-d', 'data-date', 'data-key', 'name'].map((k) => (el.hasAttribute(k) ? `[${k}="${CSS.escape(el.getAttribute(k))}"]` : '')).join('');
+  return attrs || null;
+}
+function focusTitle() { requestAnimationFrame(() => document.querySelector('.page-title')?.focus({ preventScroll: true })); }
+
+// ───────── 路由 ─────────
+const CLOUD_TOKEN = /^[0-9a-f]{64}$/i;
+function onRoute() {
+  closeAllDialogs();
+  const parts = location.hash.replace(/^#\/?/, '').split('/');
+  if (parts[0] === 'join' && cloud.cloudConfigured() && CLOUD_TOKEN.test(parts[1] || '')) {
+    const token = parts[1].toLowerCase();
+    if (isCloud() && repo.isReady()) {
+      history.replaceState(null, '', '#/groups');
+      ui.route = 'groups';
+      renderNow();
+      groups.openCloudJoin(ctx, token);
+    } else if (!repo.isReady()) {
+      // 還沒有帳號：留在歡迎畫面，先顯示邀請內容，建立帳號後自動加入
+      history.replaceState(null, '', '#/overview');
+      ui.invite = { token, loading: true };
+      renderNow();
+      cloud.previewInvite(token)
+        .then((p) => { ui.invite = p ? { token, preview: p } : { token, error: '找不到這個邀請' }; })
+        .catch((e) => { ui.invite = { token, error: errorMessage(e) }; })
+        .finally(scheduleRender);
+    } else {
+      history.replaceState(null, '', '#/overview');
+      ui.route = 'overview';
+      renderNow();
+      toast('你目前在示範或本機模式，無法使用雲端邀請連結。請到「設定」離開示範模式後，再打開一次連結。', { type: 'info', duration: 10000 });
+    }
+    return;
+  }
+  if (parts[0] === 'join') {
+    const code = (parts[1] || '').toUpperCase();
+    history.replaceState(null, '', '#/groups');
+    ui.route = 'groups';
+    renderNow();
+    if (repo.isReady()) groups.openJoin(ctx, code);
+    else toast('請先開始使用（示範或本機帳號），再用邀請碼加入', { type: 'info' });
+    return;
+  }
+  ui.route = VIEWS[parts[0]] ? parts[0] : 'overview';
+  renderNow();
+  window.scrollTo(0, 0);
+  focusTitle();
+}
+
+// ───────── 共用動作 ─────────
+function requireWritableSpace() {
+  if (ctx.space.archived) { toast('這個群組已封存，無法新增內容', { type: 'info' }); return false; }
+  return true;
+}
+function openSwitcher() {
+  const spaces = repo.listSpaces();
+  const active = spaces.filter((s) => !s.archived);
+  const archived = spaces.filter((s) => s.archived);
+  const item = (s) => html`<li><button type="button" class="switch-item ${s.id === ui.spaceId ? 'on' : ''}" data-dlg="pick" data-id="${s.id}" aria-current="${s.id === ui.spaceId}" style="--gc:${colorValue(s.color)}">
+    <span class="g-icon" aria-hidden="true">${s.icon}</span><span class="g-text"><strong>${s.name}</strong><small>${s.kind === 'personal' ? '個人空間・只有你看得到' : `${PURPOSES[s.purpose]}・${s.memberCount} 位成員・${s.role === 'admin' ? '管理員' : '一般成員'}`}</small></span>
+    ${s.id === ui.spaceId ? html`<span class="tag tag-accent">目前</span>` : ''}</button></li>`;
+  openDialog({
+    title: '切換空間', subtitle: '每個空間的行程、帳目、待辦與資料彼此獨立。', hideSubmit: true, size: 'modal-sm',
+    body: html`<ul class="switch-list">${active.map(item)}</ul>${archived.length ? html`<h3 class="sub-head">已封存</h3><ul class="switch-list">${archived.map(item)}</ul>` : ''}`,
+    footer: html`<button type="button" class="btn btn-ghost btn-sm" data-dlg="join">${isCloud() ? '用邀請連結加入' : '用邀請碼加入'}</button><button type="button" class="btn btn-secondary btn-sm" data-dlg="new">${icon('plus', { size: 16 })} 建立群組</button>`,
+    actions: {
+      pick: (b, api) => { api.close(null); switchSpace(b.dataset.id); },
+      new: (b, api) => { api.close(null); openGroupForm(ctx, { onCreated: (g) => switchSpace(g.id, { silent: true }) }); },
+      join: (b, api) => { api.close(null); groups.openJoin(ctx); },
+    },
+  });
+}
+function openQuickAdd() {
+  if (!requireWritableSpace()) return;
+  const s = ctx.space;
+  const opts = [['event', 'calendar', '行程'], ['expense', 'wallet', '支出'], ['income', 'wallet', '收入'], ['task', 'check', '待辦'], ['shop', 'cart', '採買項目'], ['info', 'folder', '資料卡']];
+  openDialog({
+    title: '要新增什麼？', subtitle: html`預設存到 ${s.icon} ${s.name}，表單中可以改選其他空間。`, hideSubmit: true, size: 'modal-sm',
+    body: html`<div class="quick-grid">${opts.map(([k, ic, l]) => html`<button type="button" class="quick" data-dlg="add" data-k="${k}">${icon(ic)}<span>${l}</span></button>`)}</div>`,
+    actions: { add: (b, api) => { api.close(null); quickAdd(b.dataset.k); } },
+  });
+}
+function quickAdd(k, extra = {}) {
+  if (!requireWritableSpace()) return;
+  const gid = ctx.space.id;
+  if (k === 'event') openEventForm(ctx, { gid, date: extra.date || null });
+  else if (k === 'expense' || k === 'income') openTxForm(ctx, { gid, type: k });
+  else if (k === 'task') openTaskForm(ctx, { gid });
+  else if (k === 'shop') openShoppingForm(ctx, { gid });
+  else if (k === 'info') openInfoForm(ctx, { gid });
+}
+function openNotifications() {
+  const list = repo.listNotifications();
+  const unread = repo.unreadCount();
+  const body = () => html`<p class="notice small">${icon('info', { size: 14 })} ${isCloud()
+    ? html`站內通知會同步到你的帳號。手機推播還在製作中，目前<strong>要打開 App 才看得到</strong>，不會寄出 Email 或簡訊。`
+    : html`站內通知只存在這台裝置的示範資料中，<strong>沒有寄出 Email、簡訊或推播</strong>。`}</p>
+    ${list.length ? html`<ul class="notif-list">${list.map((n) => html`<li class="${n.read ? '' : 'unread'}">
+      <span class="g-chip" style="--gc:${colorValue(n.group.color)}">${n.group.icon} ${n.group.name}</span>
+      ${n.refType && ['event', 'transaction', 'task', 'info'].includes(n.refType) ? html`<button type="button" class="link-btn" data-dlg="open" data-type="${n.refType}" data-id="${n.refId}">${n.text}</button>` : html`<span>${n.text}</span>`}
+      <time class="muted small">${fmtDateTime(n.at)}${n.read ? '' : '・未讀'}</time></li>`)}</ul>` : empty({ icon: '🔔', title: '沒有通知', text: '有人邀請你參加行程、新增分攤或指派待辦時，會出現在這裡。' })}`;
+  openDialog({
+    title: '站內通知', subtitle: unread ? `${unread} 則未讀` : '全部已讀', hideSubmit: true, body: body(),
+    footer: unread ? html`<button type="button" class="btn btn-secondary btn-sm" data-dlg="readall">全部標為已讀</button>` : '',
+    actions: {
+      readall: (b, api) => { if (attempt(() => repo.markAllRead(), '已全部標為已讀').ok) api.close(null); },
+      open: (b, api) => {
+        api.close(null);
+        try {
+          const coll = { event: () => repo.getEvent(b.dataset.id), transaction: () => repo.getTransaction(b.dataset.id), task: () => repo.getTask(b.dataset.id), info: () => repo.getInfo(b.dataset.id) }[b.dataset.type]();
+          if (coll.groupId !== ui.spaceId) switchSpace(coll.groupId);
+          openLinked(ctx, { type: b.dataset.type, id: b.dataset.id });
+        } catch (e) { toast(`${errorMessage(e)}（可能已被刪除）`, { type: 'error' }); }
+      },
+    },
+  });
+}
+
+const GLOBAL_ACTIONS = {
+  'open-switcher': openSwitcher,
+  'switch-space': (el) => switchSpace(el.dataset.id),
+  'quick-add': openQuickAdd,
+  'open-notifications': openNotifications,
+  'new-event': (el) => quickAdd('event', { date: el.dataset.date }),
+  'new-tx': (el) => quickAdd(el.dataset.type === 'income' ? 'income' : 'expense'),
+  'new-task': () => quickAdd('task'),
+  'new-shop': () => quickAdd('shop'),
+  'new-info': () => quickAdd('info'),
+  'open-occ': (el) => { try { openEventDetail(ctx, occFromKey(repo, el.dataset.key)); } catch (e) { toast(errorMessage(e), { type: 'error' }); } },
+  'open-tx': (el) => openTxDetail(ctx, repo.getTransaction(el.dataset.id)),
+  'open-task': (el) => openTaskForm(ctx, { gid: ctx.space.id, task: repo.getTask(el.dataset.id) }),
+  'toggle-task': (el) => toggleTaskWithFeedback(ctx, el.dataset.id),
+  rsvp: (el) => attempt(() => repo.respondEvent(el.dataset.id, el.dataset.status), el.dataset.status === 'accepted' ? '已回覆：參加' : '已回覆：不參加'),
+  go: (el) => go(el.dataset.route, { tab: el.dataset.tab }),
+  'start-demo': () => { if (attempt(() => repo.initDemo()).ok) { ui.spaceId = null; toast('已載入示範資料，歡迎體驗！'); location.hash = '#/overview'; scheduleRender(); } },
+  'wipe-broken': () => { try { repo.clearAll(); } catch (e) { toast(errorMessage(e), { type: 'error' }); } },
+  unarchive: (el) => attempt(() => repo.unarchiveGroup(el.dataset.id), '已取消封存'),
+  'sync-retry': () => {
+    if (!isCloud()) return;
+    const st = store.status.state;
+    store.retry();
+    if (st === 'synced') toast('正在重新載入雲端資料…', { type: 'info', duration: 2000 });
+  },
+  'reload-page': () => location.reload(),
+};
+const GLOBAL_FORMS = {
+  'start-cloud': async (form) => {
+    const input = form.elements.name;
+    const err = form.querySelector('[data-error-for="name"]');
+    const btn = form.querySelector('[type=submit]');
+    const showErr = (m) => { err.textContent = m; input.setAttribute('aria-invalid', 'true'); input.focus(); };
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = '建立中…';
+    try {
+      await cloud.signUpAnonymously(input.value);
+      const token = ui.invite?.preview ? ui.invite.token : null;
+      if (token) {
+        try {
+          const gid = await cloud.joinGroup(token);
+          session.set(OPEN_SPACE_KEY, gid);
+        } catch (e) {
+          session.set(FLASH_KEY, `帳號已建立，但加入群組失敗：${errorMessage(e)}`);
+        }
+      }
+      session.remove(INVITE_KEY);
+      location.hash = '#/overview';
+      location.reload();
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = label;
+      showErr(e.fields?.name || errorMessage(e));
+    }
+  },
+  'start-blank': (form) => {
+    const name = new FormData(form).get('name');
+    const err = form.querySelector('[data-error-for="name"]');
+    try { repo.initLocal(name); ui.spaceId = null; toast(`歡迎，${repo.currentUser().name}！已建立你的個人空間`); location.hash = '#/overview'; } catch (e) {
+      err.textContent = e.fields?.name || errorMessage(e);
+      form.elements.name.setAttribute('aria-invalid', 'true');
+      form.elements.name.focus();
+    }
+  },
+};
+
+function viewHandlers(kind) { return (VIEWS[ui.route] || {})[kind] || {}; }
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || !document.getElementById('app').contains(el)) return;
+  const name = el.dataset.action;
+  const fn = viewHandlers('actions')[name] || GLOBAL_ACTIONS[name]
+    || Object.values(VIEWS).map((v) => v.actions?.[name]).find(Boolean);
+  if (!fn) return;
+  e.preventDefault();
+  try { fn(el, ctx, e); } catch (err) { toast(errorMessage(err), { type: 'error' }); }
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change]');
+  if (!el || !document.getElementById('app').contains(el)) return;
+  const fn = viewHandlers('changes')[el.dataset.change];
+  if (fn) fn(el, ctx, e);
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('[data-form]');
+  if (!form || !document.getElementById('app').contains(form)) return;
+  e.preventDefault();
+  const fn = GLOBAL_FORMS[form.dataset.form] || viewHandlers('forms')[form.dataset.form];
+  fn?.(form, ctx);
+});
+
+// ───────── 提醒（只在 App 開啟時） ─────────
+function checkReminders() {
+  let due = [];
+  try { due = repo.collectDueReminders(); } catch { return; }
+  for (const d of due) {
+    const ev = d.occurrence.event;
+    const when = ev.allDay ? '今天全天' : `${ev.startTime} 開始`;
+    toast(`提醒：「${ev.title}」${when}（${d.group.name}）`, { type: 'info', duration: 10000, actionLabel: '查看', onAction: () => { switchSpace(d.group.id, { silent: true }); openEventDetail(ctx, d.occurrence); } });
+    if (repo.getPrefs().browserNotify && 'Notification' in window && Notification.permission === 'granted') {
+      try { new Notification(`一起生活・${d.group.name}`, { body: `「${ev.title}」${when}`, tag: d.key }); } catch { /* 部分瀏覽器不允許在頁面中建立通知 */ }
+    }
+  }
+}
+
+// ───────── 啟動 ─────────
+repo.subscribe(scheduleRender);
+window.addEventListener('hashchange', onRoute);
+if (isCloud()) {
+  store.onStatus(updateSyncPill);
+  store.onRevert = () => repo.reloadFromStore();
+  store.onError = (e) => toast(`${e.message}。畫面已還原為雲端上的最新資料。`, { type: 'error', duration: 9000 });
+  cloud.subscribeRealtime(store).catch(() => { /* 即時同步失敗時，仍可手動點同步狀態重新載入 */ });
+  window.addEventListener('beforeunload', (e) => { if (store.hasPending) { e.preventDefault(); e.returnValue = ''; } });
+  const open = session.get(OPEN_SPACE_KEY);
+  session.remove(OPEN_SPACE_KEY);
+  if (open) { try { repo.getSpace(open); ui.spaceId = open; repo.rememberSpace(open); setTimeout(() => toast(`已加入「${repo.getSpace(open).name}」`), 300); } catch { /* 群組不存在就留在預設空間 */ } }
+} else {
+  window.addEventListener('storage', (e) => { if (e.key === store.key) { closeAllDialogs(); repo.reloadFromStore(); toast('偵測到其他分頁的變更，已重新載入資料', { type: 'info' }); } });
+}
+const flash = session.get(FLASH_KEY);
+if (flash) { session.remove(FLASH_KEY); setTimeout(() => toast(flash, { type: 'error', duration: 10000 }), 300); }
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', scheduleRender);
+// 歡迎畫面重新整理後，仍記得剛才打開的邀請連結
+if (!repo.isReady() && !/^#\/?join\//.test(location.hash)) {
+  const saved = session.get(INVITE_KEY);
+  if (saved && CLOUD_TOKEN.test(saved)) history.replaceState(null, '', `#/join/${saved}`);
+}
+if (/^#\/?join\/[0-9a-f]{64}$/i.test(location.hash) && !repo.isReady()) session.set(INVITE_KEY, location.hash.split('/').pop());
+onRoute();
+setTimeout(checkReminders, 1500);
+setInterval(checkReminders, 30000);
+window.__yiqi = { repo, ui }; // 方便在瀏覽器主控台除錯
