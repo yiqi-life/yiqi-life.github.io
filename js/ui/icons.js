@@ -1,4 +1,4 @@
-import { raw } from '../lib/html.js?v=ab6bb33d9e';
+import { raw } from '../lib/html.js?v=aaa034e2e9';
 
 const P = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>',

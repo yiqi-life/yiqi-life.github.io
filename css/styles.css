@@ -693,3 +693,4 @@ h1, h2, h3 { font-weight: 700; letter-spacing: .02em; }
 .steps { margin: 0 0 12px; padding-left: 20px; line-height: 1.7; }
 .qr-box { display: grid; place-items: center; margin: 8px 0 14px; }
 .qr-box svg { width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px; }
+.ob-login { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; justify-items: start; }

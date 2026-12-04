@@ -1,9 +1,9 @@
-import { html, raw } from '../../lib/html.js?v=ab6bb33d9e';
-import { CURRENCIES } from '../../lib/money.js?v=ab6bb33d9e';
-import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=ab6bb33d9e';
-import { icon } from '../icons.js?v=ab6bb33d9e';
-import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=ab6bb33d9e';
-import { pageHead } from './shared.js?v=ab6bb33d9e';
+import { html, raw } from '../../lib/html.js?v=aaa034e2e9';
+import { CURRENCIES } from '../../lib/money.js?v=aaa034e2e9';
+import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=aaa034e2e9';
+import { icon } from '../icons.js?v=aaa034e2e9';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=aaa034e2e9';
+import { pageHead } from './shared.js?v=aaa034e2e9';
 
 const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 async function qrSvg(text) {
@@ -34,7 +34,8 @@ function openDeviceLink(ctx) {
     const until = Date.now() + 10 * 60 * 1000;
     api.setBody(html`<ol class="steps">
         <li>用<strong>新手機的相機</strong>掃描下面的 QR code，或把連結傳給自己（例如 LINE 的 Keep 筆記），再用 Safari 或 Chrome 打開。</li>
-        <li>打開後會自動登入<strong>同一個帳號</strong>，資料都在。這台裝置也會保持登入。</li></ol>
+        <li>打開後會自動登入<strong>同一個帳號</strong>，資料都在。這台裝置也會保持登入。</li>
+        <li><strong>加到 iPhone 主畫面的 App</strong> 和 Safari 是分開的，點連結不會打開它。請按「複製連結」，打開主畫面的 App，在歡迎畫面按「貼上登入連結」（已經建了新帳號的話，到「設定 › 我有登入連結」）。</li></ol>
       <div class="qr-box" data-live="qr"><p class="muted small">產生 QR code 中…</p></div>
       <div class="invite-box fresh"><div class="invite-main"><span class="label">登入連結（<span data-live="left">10:00</span> 後失效・只能用一次）</span><code class="invite-link">${link}</code></div>
         <button type="button" class="btn btn-secondary btn-sm" data-dlg="copy" data-text="${link}">${icon('copy', { size: 16 })} 複製連結</button></div>
@@ -69,7 +70,8 @@ export function render(ctx) {
         <div class="profile-row">${avatar(me, { size: 48 })}<div><strong>${me.name}</strong><p class="muted small">${cloud ? '雲端同步帳號（免密碼）' : demo ? '示範帳號（未登入）' : '本機帳號（未登入）'}</p></div>
           <button type="button" class="btn btn-secondary btn-sm" data-action="edit-profile">${icon('edit', { size: 16 })} 編輯個人資料</button></div>
         ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>你的帳號沒有 Email 或密碼，是<strong>記在這個瀏覽器裡</strong>的。如果清除瀏覽器資料、使用無痕模式或按下「登出」，就<strong>無法再回到這個帳號</strong>（你在群組裡新增的內容仍會保留給其他成員）。要在手機或其他電腦用同一個帳號，請按下面的「在其他裝置登入」。</span></p>
-          <div class="btn-pair"><button type="button" class="btn btn-primary btn-sm" data-action="device-link">${icon('link', { size: 16 })} 在其他裝置登入</button></div>`
+          <div class="btn-pair"><button type="button" class="btn btn-primary btn-sm" data-action="device-link">${icon('link', { size: 16 })} 在其他裝置登入</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="paste-login">我有登入連結（換成我原本的帳號）</button></div>`
           : html`<p class="notice">${icon('info', { size: 16 })} <span>目前<strong>沒有連接任何雲端帳號或伺服器</strong>：沒有真正的登入、密碼或跨裝置同步。所有資料只存在這個瀏覽器的 localStorage。</span></p>`}
         ${demo ? html`<h3 class="sub-head">切換示範身分</h3>
           <p class="muted small">用不同成員的身分操作，可以測試回覆行程、權限與群組隔離。這只在示範模式提供。</p>

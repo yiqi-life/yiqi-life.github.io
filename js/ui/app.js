@@ -1,24 +1,24 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
-import { html, render as toHTML } from '../lib/html.js?v=ab6bb33d9e';
-import { fmtDateTime, monthOf } from '../lib/dates.js?v=ab6bb33d9e';
-import { createRepo } from '../data/repo.js?v=ab6bb33d9e';
-import { createStore, MemoryStorage } from '../data/store.js?v=ab6bb33d9e';
-import { buildSeed } from '../data/seed.js?v=ab6bb33d9e';
-import { colorValue, PURPOSES } from '../data/model.js?v=ab6bb33d9e';
-import { icon } from './icons.js?v=ab6bb33d9e';
-import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=ab6bb33d9e';
+import { html, render as toHTML } from '../lib/html.js?v=aaa034e2e9';
+import { fmtDateTime, monthOf } from '../lib/dates.js?v=aaa034e2e9';
+import { createRepo } from '../data/repo.js?v=aaa034e2e9';
+import { createStore, MemoryStorage } from '../data/store.js?v=aaa034e2e9';
+import { buildSeed } from '../data/seed.js?v=aaa034e2e9';
+import { colorValue, PURPOSES } from '../data/model.js?v=aaa034e2e9';
+import { icon } from './icons.js?v=aaa034e2e9';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=aaa034e2e9';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
-} from './forms.js?v=ab6bb33d9e';
-import { occFromKey } from './views/shared.js?v=ab6bb33d9e';
-import * as overview from './views/overview.js?v=ab6bb33d9e';
-import * as calendar from './views/calendar.js?v=ab6bb33d9e';
-import * as money from './views/money.js?v=ab6bb33d9e';
-import * as tasks from './views/tasks.js?v=ab6bb33d9e';
-import * as vault from './views/vault.js?v=ab6bb33d9e';
-import * as groups from './views/groups.js?v=ab6bb33d9e';
-import * as settings from './views/settings.js?v=ab6bb33d9e';
-import * as cloud from '../data/cloud.js?v=ab6bb33d9e';
+} from './forms.js?v=aaa034e2e9';
+import { occFromKey } from './views/shared.js?v=aaa034e2e9';
+import * as overview from './views/overview.js?v=aaa034e2e9';
+import * as calendar from './views/calendar.js?v=aaa034e2e9';
+import * as money from './views/money.js?v=aaa034e2e9';
+import * as tasks from './views/tasks.js?v=aaa034e2e9';
+import * as vault from './views/vault.js?v=aaa034e2e9';
+import * as groups from './views/groups.js?v=aaa034e2e9';
+import * as settings from './views/settings.js?v=aaa034e2e9';
+import * as cloud from '../data/cloud.js?v=aaa034e2e9';
 
 // ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
 let storageWarning = '';
@@ -69,6 +69,7 @@ const repo = createRepo({ store, buildSeed });
 const isCloud = () => store.mode === 'cloud';
 const OPEN_SPACE_KEY = 'yiqi-open-space';   // 加入群組後重新整理，要切換到的群組
 const FLASH_KEY = 'yiqi-flash';             // 重新整理後要顯示的訊息
+const LOGIN_OK_KEY = 'yiqi-login-ok';      // 用登入連結登入成功，重新整理後顯示提示
 const INVITE_KEY = 'yiqi-invite';           // 歡迎畫面上尚未使用的邀請連結
 const session = { // sessionStorage 在部分瀏覽器設定下會丟出錯誤
   get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
@@ -196,6 +197,8 @@ function cloudOnboarding() {
         <button type="submit" class="btn btn-primary btn-lg">${joining ? `建立帳號並加入「${ui.invite.preview.group_name}」` : '建立帳號，開始使用'}</button>
         <p class="muted small">不需要 Email 或密碼。資料存在雲端，群組成員之間會即時同步。</p>
       </form>
+      ${joining ? '' : html`<div class="ob-login"><strong>已經有帳號了？</strong><button type="button" class="btn btn-secondary" data-action="paste-login">${icon('link', { size: 16 })} 貼上登入連結</button>
+        <p class="muted small">在已經登入的裝置上，到「設定 › 在其他裝置登入」按「複製連結」，再回來這裡貼上。加到 iPhone 主畫面的 App 請用這個方式登入。</p></div>`}
       <div class="ob-honest" role="note"><strong>請先知道：</strong>帳號會記在<strong>這個瀏覽器</strong>裡。如果清除瀏覽器資料、或使用無痕模式，就會回不到這個帳號。之後要在手機或其他電腦用同一個帳號，請到原本裝置的「設定 › 在其他裝置登入」產生登入連結。</div>
       ${storageWarning ? html`<p class="notice">${storageWarning}</p>` : ''}
       <details class="ob-more"><summary>只想先試試看？</summary>
@@ -340,6 +343,33 @@ function onRoute() {
   focusTitle();
 }
 
+// ───────── 用登入連結登入（貼上） ─────────
+// iPhone 加到主畫面的 App 和 Safari 是分開的：從別處點開的連結只會在 Safari 打開，
+// 所以主畫面 App 需要「貼上登入連結」才能登入原本的帳號。
+function openPasteLogin() {
+  if (!cloud.cloudConfigured()) return;
+  const signedIn = isCloud() && repo.isReady();
+  openDialog({
+    title: '用登入連結登入', size: 'modal-sm', submitLabel: '登入',
+    body: html`<ol class="steps">
+        <li>在<strong>已經登入的裝置</strong>上打開「一起生活」，到「設定 › 在其他裝置登入」。</li>
+        <li>按「複製連結」，再回到這裡貼上。（10 分鐘內有效、只能用一次）</li></ol>
+      ${field({ label: '登入連結', name: 'link', required: true, placeholder: '貼上 …#/device/… 的連結', attrs: 'autocomplete="off" autocapitalize="off" spellcheck="false"' })}
+      ${signedIn ? html`<p class="notice warn-notice small">${icon('info', { size: 14 })} <span>這裡目前登入的是「${repo.currentUser().name}」。登入後會換成連結所屬的帳號；如果目前這個帳號沒有在其他裝置登入，換掉後就回不來了。</span></p>` : ''}`,
+    onSubmit: async (fd) => {
+      const text = String(fd.get('link') || '').trim();
+      if (text.includes('/join/')) throw Object.assign(new Error('這是群組的邀請連結'), { name: 'ValidationError', fields: { link: '這是群組的「邀請連結」，不是登入連結。登入連結要在自己的另一台裝置「設定 › 在其他裝置登入」產生。' } });
+      const tok = (/([0-9a-f]{64})/i.exec(text) || [])[1];
+      if (!tok) throw Object.assign(new Error('請貼上完整的登入連結'), { name: 'ValidationError', fields: { link: '請貼上完整的登入連結' } });
+      await cloud.redeemLoginLink(tok.toLowerCase());
+      session.set(LOGIN_OK_KEY, '1');
+      location.hash = '#/overview';
+      location.reload();
+      return false;
+    },
+  });
+}
+
 // ───────── 共用動作 ─────────
 function requireWritableSpace() {
   if (ctx.space.archived) { toast('這個群組已封存，無法新增內容', { type: 'info' }); return false; }
@@ -435,6 +465,7 @@ const GLOBAL_ACTIONS = {
     if (st === 'synced') toast('正在重新載入雲端資料…', { type: 'info', duration: 2000 });
   },
   'reload-page': () => location.reload(),
+  'paste-login': () => openPasteLogin(),
 };
 const GLOBAL_FORMS = {
   'start-cloud': async (form) => {
@@ -548,6 +579,7 @@ if (deviceToken && isCloud() && repo.isReady()) {
 }
 const flash = session.get(FLASH_KEY);
 if (flash) { session.remove(FLASH_KEY); setTimeout(() => toast(flash, { type: 'error', duration: 10000 }), 300); }
+if (session.get(LOGIN_OK_KEY) && repo.isReady()) { session.remove(LOGIN_OK_KEY); setTimeout(() => toast(`已登入「${repo.currentUser().name}」的帳號，資料都在這裡了`), 300); }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', scheduleRender);
 // 歡迎畫面重新整理後，仍記得剛才打開的邀請連結
 if (!repo.isReady() && !/^#\/?join\//.test(location.hash)) {

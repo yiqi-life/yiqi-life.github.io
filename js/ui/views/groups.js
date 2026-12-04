@@ -1,10 +1,10 @@
-import { html } from '../../lib/html.js?v=ab6bb33d9e';
-import { fmtDateTime } from '../../lib/dates.js?v=ab6bb33d9e';
-import { PURPOSES, CATEGORY_KIND_LABEL, colorValue } from '../../data/model.js?v=ab6bb33d9e';
-import { icon } from '../icons.js?v=ab6bb33d9e';
-import { avatar, badge, empty, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=ab6bb33d9e';
-import { pageHead } from './shared.js?v=ab6bb33d9e';
-import { openGroupForm } from '../forms.js?v=ab6bb33d9e';
+import { html } from '../../lib/html.js?v=aaa034e2e9';
+import { fmtDateTime } from '../../lib/dates.js?v=aaa034e2e9';
+import { PURPOSES, CATEGORY_KIND_LABEL, colorValue } from '../../data/model.js?v=aaa034e2e9';
+import { icon } from '../icons.js?v=aaa034e2e9';
+import { avatar, badge, empty, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=aaa034e2e9';
+import { pageHead } from './shared.js?v=aaa034e2e9';
+import { openGroupForm } from '../forms.js?v=aaa034e2e9';
 
 export const title = '群組';
 
@@ -157,7 +157,7 @@ export function openCloudJoin(ctx, token = '') {
     onInput: (e, a) => show(a, parseToken(a.form.elements.link.value)),
     onSubmit: async (fd) => {
       const t = parseToken(fd.get('link'));
-      if (!t) throw Object.assign(new Error('請貼上完整的邀請連結'), { fields: { link: '請貼上完整的邀請連結' } });
+      if (!t) throw Object.assign(new Error('請貼上完整的邀請連結'), { name: 'ValidationError', fields: { link: '請貼上完整的邀請連結' } });
       const gid = await ctx.cloud.joinGroup(t);
       await ctx.cloud.store.refresh({ force: true });
       ctx.ui.groupId = gid;

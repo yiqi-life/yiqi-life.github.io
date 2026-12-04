@@ -6,9 +6,14 @@
 // 3. 雲端拒絕（例如權限不足）時，顯示原因並重新從雲端載入，畫面回到雲端的真實狀態。
 // 4. 斷線時保留佇列，恢復連線後自動重送；有未送出的變更時，關閉分頁會提醒。
 
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=ab6bb33d9e';
-import { fromRows, diffToOps } from './cloud-map.js?v=ab6bb33d9e';
-import { StorageError } from './store.js?v=ab6bb33d9e';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=aaa034e2e9';
+import { fromRows, diffToOps } from './cloud-map.js?v=aaa034e2e9';
+import { StorageError } from './store.js?v=aaa034e2e9';
+
+// 雲端回傳的錯誤（訊息已翻成中文，可以直接顯示給使用者）
+export class CloudError extends Error {
+  constructor(message, options) { super(message, options); this.name = 'CloudError'; }
+}
 
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
 const PROJECT_REF = new URL(SUPABASE_URL).hostname.split('.')[0];
@@ -23,22 +28,22 @@ let clientPromise = null;
 export function getClient() {
   clientPromise ||= import(SDK_URL).then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: AUTH_KEY },
-  })).catch((e) => { clientPromise = null; throw new Error('無法載入雲端連線元件，請確認網路後再試', { cause: e }); });
+  })).catch((e) => { clientPromise = null; throw new CloudError('無法載入雲端連線元件，請確認網路後再試', { cause: e }); });
   return clientPromise;
 }
 
 // 把資料庫錯誤轉成看得懂的中文
 export function cloudError(error) {
-  if (!error) return new Error('雲端發生未知錯誤');
+  if (!error) return new CloudError('雲端發生未知錯誤');
   const msg = error.message || String(error);
   if (/Failed to fetch|NetworkError|fetch failed|Load failed|network/i.test(msg)) {
-    const e = new Error('目前無法連上雲端，變更會在恢復連線後自動送出'); e.offline = true; return e;
+    const e = new CloudError('目前無法連上雲端，變更會在恢復連線後自動送出'); e.offline = true; return e;
   }
-  if (/[一-鿿]/.test(msg)) return new Error(msg.replace(/^.*?ERROR:\s*/, ''));
-  if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) return new Error('雲端拒絕了這個變更：你沒有這個操作的權限');
-  if (error.code === '23514') return new Error('雲端拒絕了這個變更：資料不符合規則');
-  if (/JWT|session|refresh token/i.test(msg)) return new Error('登入狀態已失效，請重新整理頁面');
-  return new Error(`雲端錯誤：${msg}`);
+  if (/[一-鿿]/.test(msg)) return new CloudError(msg.replace(/^.*?ERROR:\s*/, ''));
+  if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) return new CloudError('雲端拒絕了這個變更：你沒有這個操作的權限');
+  if (error.code === '23514') return new CloudError('雲端拒絕了這個變更：資料不符合規則');
+  if (/JWT|session|refresh token/i.test(msg)) return new CloudError('登入狀態已失效，請重新整理頁面');
+  return new CloudError(`雲端錯誤：${msg}`);
 }
 const check = ({ data, error }) => { if (error) throw cloudError(error); return data; };
 
@@ -46,8 +51,8 @@ const check = ({ data, error }) => { if (error) throw cloudError(error); return 
 export async function signUpAnonymously(name) {
   const sb = await getClient();
   const n = String(name || '').trim();
-  if (!n) throw Object.assign(new Error('請輸入你的稱呼'), { fields: { name: '請輸入你的稱呼' } });
-  if (n.length > 20) throw Object.assign(new Error('稱呼請在 20 字以內'), { fields: { name: '稱呼請在 20 字以內' } });
+  if (!n) throw Object.assign(new CloudError('請輸入你的稱呼'), { fields: { name: '請輸入你的稱呼' } });
+  if (n.length > 20) throw Object.assign(new CloudError('稱呼請在 20 字以內'), { fields: { name: '稱呼請在 20 字以內' } });
   const { data, error } = await sb.auth.signInAnonymously({ options: { data: { name: n } } });
   if (error) throw cloudError(error);
   return data.user;
@@ -91,7 +96,7 @@ export async function redeemLoginLink(token) {
     });
   } catch (e) { throw cloudError(e); }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok || !body.token_hash) throw new Error(body.error || '暫時無法登入，請稍後再試');
+  if (!res.ok || !body.token_hash) throw new CloudError(body.error || '暫時無法登入，請稍後再試');
   const { error } = await sb.auth.verifyOtp({ token_hash: body.token_hash, type: 'magiclink' });
   if (error) throw cloudError(error);
 }
@@ -150,7 +155,7 @@ async function runOp(sb, op) {
     case 'upsert': return check(await sb.from(op.table).upsert(op.row, { onConflict: op.onConflict, ignoreDuplicates: !!op.ignoreDuplicates }));
     case 'update': {
       const rows = check(await sb.from(op.table).update(op.row).match(op.match).select('*'));
-      if (!rows?.length) throw new Error('雲端拒絕了這個變更：你沒有修改這筆資料的權限，或資料已被其他成員刪除');
+      if (!rows?.length) throw new CloudError('雲端拒絕了這個變更：你沒有修改這筆資料的權限，或資料已被其他成員刪除');
       return rows;
     }
     case 'delete': return check(await sb.from(op.table).delete().match(op.match));
@@ -169,7 +174,7 @@ async function runOp(sb, op) {
       if (a.storagePath) await sb.storage.from('attachments').remove([a.storagePath]);
       return null;
     }
-    default: throw new Error(`未知的同步操作：${op.type}`);
+    default: throw new CloudError(`未知的同步操作：${op.type}`);
   }
 }
 

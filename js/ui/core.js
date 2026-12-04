@@ -1,7 +1,7 @@
 // 共用 UI：對話框、確認、提示訊息與表單欄位。
-import { html, raw, render } from '../lib/html.js?v=ab6bb33d9e';
-import { icon } from './icons.js?v=ab6bb33d9e';
-import { colorValue } from '../data/model.js?v=ab6bb33d9e';
+import { html, raw, render } from '../lib/html.js?v=aaa034e2e9';
+import { icon } from './icons.js?v=aaa034e2e9';
+import { colorValue } from '../data/model.js?v=aaa034e2e9';
 
 let fid = 0;
 const nextId = (name) => `f_${String(name).replace(/[^\w-]/g, '')}_${++fid}`;
@@ -23,7 +23,7 @@ export function toast(message, { type = 'success', actionLabel, onAction, durati
 
 export function errorMessage(err) {
   if (!err) return '發生未知錯誤';
-  if (['ValidationError', 'AccessError', 'StorageError'].includes(err.name)) return err.message;
+  if (['ValidationError', 'AccessError', 'StorageError', 'CloudError'].includes(err.name)) return err.message;
   console.error(err);
   return '發生未預期的錯誤，請再試一次';
 }

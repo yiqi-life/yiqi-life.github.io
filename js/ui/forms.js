@@ -1,17 +1,17 @@
 // 新增／編輯／檢視對話框：行程、帳目、待辦、採買、資料卡、群組。
-import { html, raw } from '../lib/html.js?v=ab6bb33d9e';
-import { addDays, fmtDate, fmtShort, nowParts, TZ_LABEL, diffDays, relativeDay } from '../lib/dates.js?v=ab6bb33d9e';
-import { CURRENCIES, formatMoney, parseAmount, toInputString, convertToBase } from '../lib/money.js?v=ab6bb33d9e';
-import { buildSplits, SPLIT_LABEL } from '../data/finance.js?v=ab6bb33d9e';
-import { FREQ_LABEL } from '../data/recurrence.js?v=ab6bb33d9e';
-import { attachmentUrl } from '../data/cloud.js?v=ab6bb33d9e';
+import { html, raw } from '../lib/html.js?v=aaa034e2e9';
+import { addDays, fmtDate, fmtShort, nowParts, TZ_LABEL, diffDays, relativeDay } from '../lib/dates.js?v=aaa034e2e9';
+import { CURRENCIES, formatMoney, parseAmount, toInputString, convertToBase } from '../lib/money.js?v=aaa034e2e9';
+import { buildSplits, SPLIT_LABEL } from '../data/finance.js?v=aaa034e2e9';
+import { FREQ_LABEL } from '../data/recurrence.js?v=aaa034e2e9';
+import { attachmentUrl } from '../data/cloud.js?v=aaa034e2e9';
 import {
   RSVP, REMINDERS, reminderLabel, PRIORITY, TASK_REPEAT, VISIBILITY, INFO_TYPES, LINK_TYPES, GROUP_ICONS, GROUP_COLORS, PURPOSES, colorValue,
-} from '../data/model.js?v=ab6bb33d9e';
+} from '../data/model.js?v=aaa034e2e9';
 import {
   openDialog, confirmDialog, chooseDialog, toast, field, textarea, select, checkbox, radios, avatar, person, badge, attempt, errorMessage,
-} from './core.js?v=ab6bb33d9e';
-import { icon } from './icons.js?v=ab6bb33d9e';
+} from './core.js?v=aaa034e2e9';
+import { icon } from './icons.js?v=aaa034e2e9';
 
 // ───────── 共用片段 ─────────
 function spacePicker(repo, gid, editable, mode = 'choose') {
