@@ -1,24 +1,24 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
-import { html, render as toHTML } from '../lib/html.js?v=b84567f95c';
-import { fmtDateTime, monthOf } from '../lib/dates.js?v=b84567f95c';
-import { createRepo } from '../data/repo.js?v=b84567f95c';
-import { createStore, MemoryStorage } from '../data/store.js?v=b84567f95c';
-import { buildSeed } from '../data/seed.js?v=b84567f95c';
-import { colorValue, PURPOSES } from '../data/model.js?v=b84567f95c';
-import { icon } from './icons.js?v=b84567f95c';
-import { toast, openDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=b84567f95c';
+import { html, render as toHTML } from '../lib/html.js?v=ab6bb33d9e';
+import { fmtDateTime, monthOf } from '../lib/dates.js?v=ab6bb33d9e';
+import { createRepo } from '../data/repo.js?v=ab6bb33d9e';
+import { createStore, MemoryStorage } from '../data/store.js?v=ab6bb33d9e';
+import { buildSeed } from '../data/seed.js?v=ab6bb33d9e';
+import { colorValue, PURPOSES } from '../data/model.js?v=ab6bb33d9e';
+import { icon } from './icons.js?v=ab6bb33d9e';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=ab6bb33d9e';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
-} from './forms.js?v=b84567f95c';
-import { occFromKey } from './views/shared.js?v=b84567f95c';
-import * as overview from './views/overview.js?v=b84567f95c';
-import * as calendar from './views/calendar.js?v=b84567f95c';
-import * as money from './views/money.js?v=b84567f95c';
-import * as tasks from './views/tasks.js?v=b84567f95c';
-import * as vault from './views/vault.js?v=b84567f95c';
-import * as groups from './views/groups.js?v=b84567f95c';
-import * as settings from './views/settings.js?v=b84567f95c';
-import * as cloud from '../data/cloud.js?v=b84567f95c';
+} from './forms.js?v=ab6bb33d9e';
+import { occFromKey } from './views/shared.js?v=ab6bb33d9e';
+import * as overview from './views/overview.js?v=ab6bb33d9e';
+import * as calendar from './views/calendar.js?v=ab6bb33d9e';
+import * as money from './views/money.js?v=ab6bb33d9e';
+import * as tasks from './views/tasks.js?v=ab6bb33d9e';
+import * as vault from './views/vault.js?v=ab6bb33d9e';
+import * as groups from './views/groups.js?v=ab6bb33d9e';
+import * as settings from './views/settings.js?v=ab6bb33d9e';
+import * as cloud from '../data/cloud.js?v=ab6bb33d9e';
 
 // ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
 let storageWarning = '';
@@ -38,7 +38,11 @@ let bootError = null;
 async function pickStore() {
   if (cloud.cloudConfigured() && cloud.hasCloudSession()) {
     try {
-      const state = await cloud.fetchState();
+      // 網路卡住時不要一直停在「載入中」：20 秒後改顯示可以重試的畫面
+      const state = await Promise.race([
+        cloud.fetchState(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('連線雲端的時間太久了，可能是網路不穩')), 20000)),
+      ]);
       if (state) return cloud.createCloudStore(state);
       localStorage.removeItem(cloud.AUTH_KEY); // 登入狀態已失效
     } catch (e) {
@@ -47,6 +51,18 @@ async function pickStore() {
     }
   }
   return createStore({ storage: pickStorage() });
+}
+// 換裝置登入連結：#/device/<一次性代碼>
+// 這台裝置還沒有雲端帳號時，直接登入；已經有帳號時，等畫面出來後先詢問（避免不小心換掉目前的帳號）
+let deviceToken = (/^#\/?device\/([0-9a-f]{64})$/i.exec(location.hash) || [])[1]?.toLowerCase() || null;
+let deviceResult = null; // { ok: true } 或 { error }
+if (deviceToken) {
+  history.replaceState(null, '', `${location.pathname}#/overview`); // 代碼不留在網址列
+  if (cloud.cloudConfigured() && !cloud.hasCloudSession()) {
+    document.getElementById('app').innerHTML = '<p style="padding:24px">正在登入你的帳號…</p>';
+    try { await cloud.redeemLoginLink(deviceToken); deviceResult = { ok: true }; } catch (e) { deviceResult = { error: e }; }
+    deviceToken = null;
+  }
 }
 const store = await pickStore();
 const repo = createRepo({ store, buildSeed });
@@ -180,7 +196,7 @@ function cloudOnboarding() {
         <button type="submit" class="btn btn-primary btn-lg">${joining ? `建立帳號並加入「${ui.invite.preview.group_name}」` : '建立帳號，開始使用'}</button>
         <p class="muted small">不需要 Email 或密碼。資料存在雲端，群組成員之間會即時同步。</p>
       </form>
-      <div class="ob-honest" role="note"><strong>請先知道：</strong>帳號會記在<strong>這個瀏覽器</strong>裡。如果清除瀏覽器資料、或使用無痕模式，就會回不到這個帳號。換手機或電腦的「裝置登入連結」還在製作中，目前請在常用的那台裝置上使用。</div>
+      <div class="ob-honest" role="note"><strong>請先知道：</strong>帳號會記在<strong>這個瀏覽器</strong>裡。如果清除瀏覽器資料、或使用無痕模式，就會回不到這個帳號。之後要在手機或其他電腦用同一個帳號，請到原本裝置的「設定 › 在其他裝置登入」產生登入連結。</div>
       ${storageWarning ? html`<p class="notice">${storageWarning}</p>` : ''}
       <details class="ob-more"><summary>只想先試試看？</summary>
         <div class="ob-actions">
@@ -515,6 +531,20 @@ if (isCloud()) {
   if (open) { try { repo.getSpace(open); ui.spaceId = open; repo.rememberSpace(open); setTimeout(() => toast(`已加入「${repo.getSpace(open).name}」`), 300); } catch { /* 群組不存在就留在預設空間 */ } }
 } else {
   window.addEventListener('storage', (e) => { if (e.key === store.key) { closeAllDialogs(); repo.reloadFromStore(); toast('偵測到其他分頁的變更，已重新載入資料', { type: 'info' }); } });
+}
+if (deviceResult?.ok && repo.isReady()) setTimeout(() => toast(`已登入「${repo.currentUser().name}」的帳號，資料都在這裡了`), 300);
+if (deviceResult?.error) setTimeout(() => toast(`無法用這個連結登入：${errorMessage(deviceResult.error)}`, { type: 'error', duration: 12000 }), 300);
+if (deviceToken && isCloud() && repo.isReady()) {
+  // 這台裝置已經登入某個帳號：先確認
+  setTimeout(async () => {
+    const ok = await confirmDialog({
+      title: '要換成另一個帳號嗎？', danger: true, confirmLabel: '換成連結的帳號',
+      message: `這台裝置目前登入的是「${repo.currentUser().name}」。用這個登入連結會換成連結所屬的帳號。`,
+      details: ['如果連結就是你自己的帳號，換過去不會有任何影響', '如果是不同帳號：目前這個帳號沒有密碼，除非已在其他裝置登入，否則換掉後就回不來了'],
+    });
+    if (!ok) return;
+    try { await cloud.redeemLoginLink(deviceToken); location.reload(); } catch (e) { toast(`無法用這個連結登入：${errorMessage(e)}`, { type: 'error', duration: 12000 }); }
+  }, 300);
 }
 const flash = session.get(FLASH_KEY);
 if (flash) { session.remove(FLASH_KEY); setTimeout(() => toast(flash, { type: 'error', duration: 10000 }), 300); }

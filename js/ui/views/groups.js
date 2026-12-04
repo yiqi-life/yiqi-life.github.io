@@ -1,10 +1,10 @@
-import { html } from '../../lib/html.js?v=b84567f95c';
-import { fmtDateTime } from '../../lib/dates.js?v=b84567f95c';
-import { PURPOSES, CATEGORY_KIND_LABEL, colorValue } from '../../data/model.js?v=b84567f95c';
-import { icon } from '../icons.js?v=b84567f95c';
-import { avatar, badge, empty, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=b84567f95c';
-import { pageHead } from './shared.js?v=b84567f95c';
-import { openGroupForm } from '../forms.js?v=b84567f95c';
+import { html } from '../../lib/html.js?v=ab6bb33d9e';
+import { fmtDateTime } from '../../lib/dates.js?v=ab6bb33d9e';
+import { PURPOSES, CATEGORY_KIND_LABEL, colorValue } from '../../data/model.js?v=ab6bb33d9e';
+import { icon } from '../icons.js?v=ab6bb33d9e';
+import { avatar, badge, empty, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=ab6bb33d9e';
+import { pageHead } from './shared.js?v=ab6bb33d9e';
+import { openGroupForm } from '../forms.js?v=ab6bb33d9e';
 
 export const title = '群組';
 

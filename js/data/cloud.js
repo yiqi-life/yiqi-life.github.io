@@ -6,9 +6,9 @@
 // 3. 雲端拒絕（例如權限不足）時，顯示原因並重新從雲端載入，畫面回到雲端的真實狀態。
 // 4. 斷線時保留佇列，恢復連線後自動重送；有未送出的變更時，關閉分頁會提醒。
 
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=b84567f95c';
-import { fromRows, diffToOps } from './cloud-map.js?v=b84567f95c';
-import { StorageError } from './store.js?v=b84567f95c';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=ab6bb33d9e';
+import { fromRows, diffToOps } from './cloud-map.js?v=ab6bb33d9e';
+import { StorageError } from './store.js?v=ab6bb33d9e';
 
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
 const PROJECT_REF = new URL(SUPABASE_URL).hostname.split('.')[0];
@@ -73,6 +73,29 @@ export async function revokeInvite(id) {
   const sb = await getClient();
   return check(await sb.rpc('revoke_invite', { p_invite: id }));
 }
+// ───────── 換裝置登入 ─────────
+// 在已登入的裝置產生 10 分鐘有效、只能用一次的代碼
+export async function createLoginLink() {
+  const sb = await getClient();
+  return check(await sb.rpc('create_login_link'));
+}
+// 在新裝置用代碼登入同一個帳號（由伺服器端的 Edge Function 兌換）
+export async function redeemLoginLink(token) {
+  const sb = await getClient();
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/redeem-login-link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY },
+      body: JSON.stringify({ token }),
+    });
+  } catch (e) { throw cloudError(e); }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.token_hash) throw new Error(body.error || '暫時無法登入，請稍後再試');
+  const { error } = await sb.auth.verifyOtp({ token_hash: body.token_hash, type: 'magiclink' });
+  if (error) throw cloudError(error);
+}
+
 export async function signOutEverywhere() {
   const sb = await getClient();
   await sb.auth.signOut({ scope: 'local' });

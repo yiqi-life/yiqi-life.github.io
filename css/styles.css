@@ -688,3 +688,8 @@ h1, h2, h3 { font-weight: 700; letter-spacing: .02em; }
 .invite-link { display: block; margin-top: 4px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 12px; word-break: break-all; user-select: all; }
 .invite-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .invite-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+
+/* 換裝置登入 */
+.steps { margin: 0 0 12px; padding-left: 20px; line-height: 1.7; }
+.qr-box { display: grid; place-items: center; margin: 8px 0 14px; }
+.qr-box svg { width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px; }

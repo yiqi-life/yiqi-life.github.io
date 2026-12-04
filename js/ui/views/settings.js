@@ -1,9 +1,55 @@
-import { html, raw } from '../../lib/html.js?v=b84567f95c';
-import { CURRENCIES } from '../../lib/money.js?v=b84567f95c';
-import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=b84567f95c';
-import { icon } from '../icons.js?v=b84567f95c';
-import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=b84567f95c';
-import { pageHead } from './shared.js?v=b84567f95c';
+import { html, raw } from '../../lib/html.js?v=ab6bb33d9e';
+import { CURRENCIES } from '../../lib/money.js?v=ab6bb33d9e';
+import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=ab6bb33d9e';
+import { icon } from '../icons.js?v=ab6bb33d9e';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=ab6bb33d9e';
+import { pageHead } from './shared.js?v=ab6bb33d9e';
+
+const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
+async function qrSvg(text) {
+  const mod = await import(QR_LIB);
+  const qrcode = mod.default || mod.qrcode;
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  return qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true, alt: '登入連結的 QR code' });
+}
+
+// 產生「在其他裝置登入」的一次性連結（10 分鐘、只能用一次），並顯示 QR code
+function openDeviceLink(ctx) {
+  let timer = null;
+  const api = openDialog({
+    title: '在其他裝置登入這個帳號', size: 'modal-sm', hideSubmit: true,
+    body: html`<p class="muted">正在產生登入連結…</p>`,
+    onClose: () => clearInterval(timer),
+    actions: {
+      regen: () => { api.close(null); openDeviceLink(ctx); },
+      copy: async (b) => {
+        try { await navigator.clipboard.writeText(b.dataset.text); toast('已複製。請只傳給你自己，不要傳給別人'); } catch { toast('這個環境不允許自動複製，請長按連結手動複製', { type: 'info' }); }
+      },
+    },
+  });
+  ctx.cloud.createLoginLink().then(async (token) => {
+    const link = `${location.origin}${location.pathname}#/device/${token}`;
+    const until = Date.now() + 10 * 60 * 1000;
+    api.setBody(html`<ol class="steps">
+        <li>用<strong>新手機的相機</strong>掃描下面的 QR code，或把連結傳給自己（例如 LINE 的 Keep 筆記），再用 Safari 或 Chrome 打開。</li>
+        <li>打開後會自動登入<strong>同一個帳號</strong>，資料都在。這台裝置也會保持登入。</li></ol>
+      <div class="qr-box" data-live="qr"><p class="muted small">產生 QR code 中…</p></div>
+      <div class="invite-box fresh"><div class="invite-main"><span class="label">登入連結（<span data-live="left">10:00</span> 後失效・只能用一次）</span><code class="invite-link">${link}</code></div>
+        <button type="button" class="btn btn-secondary btn-sm" data-dlg="copy" data-text="${link}">${icon('copy', { size: 16 })} 複製連結</button></div>
+      <p class="notice warn-notice small">${icon('info', { size: 14 })} <span>這個連結就是<strong>你帳號的鑰匙</strong>：只能用在你自己的裝置，<strong>不要傳給別人或貼到群組</strong>。要邀請家人，請用群組頁的「邀請連結」。</span></p>`);
+    const tick = () => {
+      const left = Math.max(0, until - Date.now());
+      const el = api.el.querySelector('[data-live="left"]');
+      if (el) el.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
+      if (!left) { clearInterval(timer); api.setBody(html`<p>這個登入連結已經超過 10 分鐘，失效了。</p><button type="button" class="btn btn-primary" data-dlg="regen">重新產生</button>`); }
+    };
+    timer = setInterval(tick, 1000);
+    try { const svg = await qrSvg(link); const box = api.el.querySelector('[data-live="qr"]'); if (box) box.innerHTML = svg; }
+    catch { const box = api.el.querySelector('[data-live="qr"]'); if (box) box.innerHTML = '<p class="muted small">QR code 無法顯示，請改用「複製連結」。</p>'; }
+  }).catch((e) => api.setBody(html`<p class="field-error" role="alert">無法產生登入連結：${e.message}</p>`));
+}
 
 export const title = '設定';
 
@@ -22,7 +68,8 @@ export function render(ctx) {
         <h2 id="s-acc">帳號與登入狀態</h2>
         <div class="profile-row">${avatar(me, { size: 48 })}<div><strong>${me.name}</strong><p class="muted small">${cloud ? '雲端同步帳號（免密碼）' : demo ? '示範帳號（未登入）' : '本機帳號（未登入）'}</p></div>
           <button type="button" class="btn btn-secondary btn-sm" data-action="edit-profile">${icon('edit', { size: 16 })} 編輯個人資料</button></div>
-        ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>你的帳號沒有 Email 或密碼，是<strong>記在這個瀏覽器裡</strong>的。如果清除瀏覽器資料、使用無痕模式或按下「登出」，就<strong>無法再回到這個帳號</strong>（你在群組裡新增的內容仍會保留給其他成員）。換手機或電腦用的「裝置登入連結」還在製作中。</span></p>`
+        ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>你的帳號沒有 Email 或密碼，是<strong>記在這個瀏覽器裡</strong>的。如果清除瀏覽器資料、使用無痕模式或按下「登出」，就<strong>無法再回到這個帳號</strong>（你在群組裡新增的內容仍會保留給其他成員）。要在手機或其他電腦用同一個帳號，請按下面的「在其他裝置登入」。</span></p>
+          <div class="btn-pair"><button type="button" class="btn btn-primary btn-sm" data-action="device-link">${icon('link', { size: 16 })} 在其他裝置登入</button></div>`
           : html`<p class="notice">${icon('info', { size: 16 })} <span>目前<strong>沒有連接任何雲端帳號或伺服器</strong>：沒有真正的登入、密碼或跨裝置同步。所有資料只存在這個瀏覽器的 localStorage。</span></p>`}
         ${demo ? html`<h3 class="sub-head">切換示範身分</h3>
           <p class="muted small">用不同成員的身分操作，可以測試回覆行程、權限與群組隔離。這只在示範模式提供。</p>
@@ -71,7 +118,7 @@ export function render(ctx) {
         <div class="data-actions">
           <div><strong>匯出我的資料</strong><p class="muted small">下載 JSON 檔，只包含目前身分看得到的資料。若所在環境不允許下載（例如嵌入的網頁），請改用複製。</p><div class="btn-pair"><button type="button" class="btn btn-secondary btn-sm" data-action="export">${icon('download', { size: 16 })} 匯出 JSON</button><button type="button" class="btn btn-ghost btn-sm" data-action="export-copy">複製 JSON</button></div></div>
           ${demo ? html`<div><strong>重設示範資料</strong><p class="muted small">清除所有變更，回到初始示範內容。</p><button type="button" class="btn btn-ghost btn-sm" data-action="reset-demo">重設示範資料</button></div>` : ''}
-          ${cloud ? html`<div><strong>登出這台裝置</strong><p class="muted small">沒有密碼可以再登入：登出後<strong>這個帳號就回不來了</strong>，群組裡會留下你的名字與你新增的內容。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="sign-out">登出</button></div>` : html`<div><strong>刪除所有本機資料</strong><p class="muted small">清空這個瀏覽器中的所有資料並回到歡迎畫面。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="wipe">${icon('trash', { size: 16 })} 刪除所有資料</button></div>`}
+          ${cloud ? html`<div><strong>登出這台裝置</strong><p class="muted small">帳號沒有密碼：如果沒有在其他裝置登入，登出後<strong>這個帳號就回不來了</strong>。群組裡會留下你的名字與你新增的內容。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="sign-out">登出</button></div>` : html`<div><strong>刪除所有本機資料</strong><p class="muted small">清空這個瀏覽器中的所有資料並回到歡迎畫面。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="wipe">${icon('trash', { size: 16 })} 刪除所有資料</button></div>`}
         </div>
         <details class="dev-tools"><summary>測試工具</summary>
           <div class="check-field"><input type="checkbox" id="simfail" data-change="simfail" ${repo.store.simulateFailure ? raw('checked') : ''}><label for="simfail">模擬儲存失敗<span class="hint">開啟後所有儲存都會失敗，用來檢查錯誤提示與重試流程。重新整理頁面後自動關閉。</span></label></div>
@@ -82,7 +129,8 @@ export function render(ctx) {
         <h2 id="s-about">關於這個版本與限制</h2>
         <ul class="facts">
           ${cloud ? html`<li>你正在使用<strong>雲端同步版</strong>：資料存在雲端，群組成員之間會即時同步；離線時的變更會在恢復連線後自動送出（右上角會顯示同步狀態）。</li>
-          <li>還沒有：換裝置登入、手機推播通知、刪除帳號。邀請是用連結，App 不會替你寄出 Email 或簡訊。</li>`
+          <li>換手機或電腦：在「設定 › 在其他裝置登入」產生 10 分鐘有效、只能用一次的連結或 QR code。</li>
+          <li>還沒有：手機推播通知、刪除帳號。邀請是用連結，App 不會替你寄出 Email 或簡訊。</li>`
           : html`<li>「一起生活」目前是<strong>單機示範版</strong>：可完整操作，資料會在重新整理後保留，但只存在這個瀏覽器。</li>
           <li>沒有真正的登入、跨裝置同步、邀請寄送、Email／推播通知或雲端附件儲存。</li>`}
           <li>結算只做記錄，<strong>不會發起任何轉帳或扣款</strong>。外幣匯率需手動輸入。</li>
@@ -142,12 +190,13 @@ export const actions = {
       if (r.ok) { ctx.ui.spaceId = null; ctx.go('overview'); }
     }
   },
+  'device-link': (el, ctx) => openDeviceLink(ctx),
   'sign-out': async (el, ctx) => {
     const pending = ctx.cloud.store.hasPending;
     const ok = await confirmDialog({
       title: '確定要登出這台裝置？', danger: true, confirmLabel: '我了解，登出',
-      message: '你的帳號沒有 Email 或密碼，登出後就無法再登入這個帳號，也無法再看到群組內容。',
-      details: [pending ? '還有變更尚未送到雲端，登出後這些變更會遺失' : '建議先「匯出 JSON」留一份備份', '群組裡你新增的內容會保留，其他成員仍看得到', '之後可以重新建立帳號，再請管理員邀請你加入'],
+      message: '你的帳號沒有 Email 或密碼。如果你沒有在其他裝置登入這個帳號，登出後就再也回不來了。',
+      details: [pending ? '還有變更尚未送到雲端，登出後這些變更會遺失' : '不確定的話，請先按「取消」，用「在其他裝置登入」讓手機或另一台電腦也登入', '群組裡你新增的內容會保留，其他成員仍看得到', '之後可以重新建立帳號，再請管理員邀請你加入'],
     });
     if (!ok) return;
     try { await ctx.cloud.signOutEverywhere(); } catch { /* 離線時也要能登出這台裝置 */ }

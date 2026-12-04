@@ -1,7 +1,7 @@
 // 共用 UI：對話框、確認、提示訊息與表單欄位。
-import { html, raw, render } from '../lib/html.js?v=b84567f95c';
-import { icon } from './icons.js?v=b84567f95c';
-import { colorValue } from '../data/model.js?v=b84567f95c';
+import { html, raw, render } from '../lib/html.js?v=ab6bb33d9e';
+import { icon } from './icons.js?v=ab6bb33d9e';
+import { colorValue } from '../data/model.js?v=ab6bb33d9e';
 
 let fid = 0;
 const nextId = (name) => `f_${String(name).replace(/[^\w-]/g, '')}_${++fid}`;
