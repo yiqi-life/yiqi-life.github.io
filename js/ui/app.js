@@ -1,24 +1,24 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
-import { html, render as toHTML } from '../lib/html.js?v=aaa034e2e9';
-import { fmtDateTime, monthOf } from '../lib/dates.js?v=aaa034e2e9';
-import { createRepo } from '../data/repo.js?v=aaa034e2e9';
-import { createStore, MemoryStorage } from '../data/store.js?v=aaa034e2e9';
-import { buildSeed } from '../data/seed.js?v=aaa034e2e9';
-import { colorValue, PURPOSES } from '../data/model.js?v=aaa034e2e9';
-import { icon } from './icons.js?v=aaa034e2e9';
-import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=aaa034e2e9';
+import { html, render as toHTML } from '../lib/html.js?v=d5eec88c99';
+import { fmtDateTime, monthOf } from '../lib/dates.js?v=d5eec88c99';
+import { createRepo } from '../data/repo.js?v=d5eec88c99';
+import { createStore, MemoryStorage } from '../data/store.js?v=d5eec88c99';
+import { buildSeed } from '../data/seed.js?v=d5eec88c99';
+import { colorValue, PURPOSES } from '../data/model.js?v=d5eec88c99';
+import { icon } from './icons.js?v=d5eec88c99';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=d5eec88c99';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
-} from './forms.js?v=aaa034e2e9';
-import { occFromKey } from './views/shared.js?v=aaa034e2e9';
-import * as overview from './views/overview.js?v=aaa034e2e9';
-import * as calendar from './views/calendar.js?v=aaa034e2e9';
-import * as money from './views/money.js?v=aaa034e2e9';
-import * as tasks from './views/tasks.js?v=aaa034e2e9';
-import * as vault from './views/vault.js?v=aaa034e2e9';
-import * as groups from './views/groups.js?v=aaa034e2e9';
-import * as settings from './views/settings.js?v=aaa034e2e9';
-import * as cloud from '../data/cloud.js?v=aaa034e2e9';
+} from './forms.js?v=d5eec88c99';
+import { occFromKey } from './views/shared.js?v=d5eec88c99';
+import * as overview from './views/overview.js?v=d5eec88c99';
+import * as calendar from './views/calendar.js?v=d5eec88c99';
+import * as money from './views/money.js?v=d5eec88c99';
+import * as tasks from './views/tasks.js?v=d5eec88c99';
+import * as vault from './views/vault.js?v=d5eec88c99';
+import * as groups from './views/groups.js?v=d5eec88c99';
+import * as settings from './views/settings.js?v=d5eec88c99';
+import * as cloud from '../data/cloud.js?v=d5eec88c99';
 
 // ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
 let storageWarning = '';
@@ -581,6 +581,8 @@ const flash = session.get(FLASH_KEY);
 if (flash) { session.remove(FLASH_KEY); setTimeout(() => toast(flash, { type: 'error', duration: 10000 }), 300); }
 if (session.get(LOGIN_OK_KEY) && repo.isReady()) { session.remove(LOGIN_OK_KEY); setTimeout(() => toast(`已登入「${repo.currentUser().name}」的帳號，資料都在這裡了`), 300); }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', scheduleRender);
+// 每次打開 App 都從「總覽」開始（邀請連結除外）。加到主畫面時存下的頁面（例如設定頁）不影響；打開後在 App 裡切換頁面照常
+if (!/^#\/?join\//.test(location.hash)) history.replaceState(null, '', `${location.pathname}${location.search}#/overview`);
 // 歡迎畫面重新整理後，仍記得剛才打開的邀請連結
 if (!repo.isReady() && !/^#\/?join\//.test(location.hash)) {
   const saved = session.get(INVITE_KEY);

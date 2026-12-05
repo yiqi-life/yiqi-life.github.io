@@ -1,7 +1,7 @@
 // 雲端資料對應：資料庫列 ⇄ 前端資料模型，以及「兩份狀態的差異 → 要送到雲端的操作」。
 // 這個檔案是純函式（不連網），方便單元測試。
 
-import { SCHEMA_VERSION } from './model.js?v=aaa034e2e9';
+import { SCHEMA_VERSION } from './model.js?v=d5eec88c99';
 
 const iso = (x) => (x ? new Date(x).toISOString() : null);
 const hm = (t) => (t ? String(t).slice(0, 5) : null);

@@ -1,9 +1,9 @@
-import { html, raw } from '../../lib/html.js?v=aaa034e2e9';
-import { CURRENCIES } from '../../lib/money.js?v=aaa034e2e9';
-import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=aaa034e2e9';
-import { icon } from '../icons.js?v=aaa034e2e9';
-import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=aaa034e2e9';
-import { pageHead } from './shared.js?v=aaa034e2e9';
+import { html, raw } from '../../lib/html.js?v=d5eec88c99';
+import { CURRENCIES } from '../../lib/money.js?v=d5eec88c99';
+import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=d5eec88c99';
+import { icon } from '../icons.js?v=d5eec88c99';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=d5eec88c99';
+import { pageHead } from './shared.js?v=d5eec88c99';
 
 const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 async function qrSvg(text) {

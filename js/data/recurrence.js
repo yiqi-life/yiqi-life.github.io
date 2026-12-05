@@ -1,6 +1,6 @@
 // 重複行程展開。支援：不重複、每天、每週、每兩週、每月（依開始日期的「幾號」）。
 // 每月重複遇到該月沒有那一天（例如 31 號）時，該月略過，不自動挪到月底。
-import { addDays, addMonthsExact, diffDays } from '../lib/dates.js?v=aaa034e2e9';
+import { addDays, addMonthsExact, diffDays } from '../lib/dates.js?v=d5eec88c99';
 
 export const FREQ_LABEL = { none: '不重複', daily: '每天', weekly: '每週', biweekly: '每兩週', monthly: '每月' };
 

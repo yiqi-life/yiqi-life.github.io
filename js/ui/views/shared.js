@@ -1,10 +1,10 @@
-import { html } from '../../lib/html.js?v=aaa034e2e9';
-import { fmtDate, fmtMonth, fmtShort, relativeDay, diffDays } from '../../lib/dates.js?v=aaa034e2e9';
-import { formatMoney } from '../../lib/money.js?v=aaa034e2e9';
-import { expandEvent } from '../../data/recurrence.js?v=aaa034e2e9';
-import { PRIORITY, TASK_REPEAT, RSVP } from '../../data/model.js?v=aaa034e2e9';
-import { icon } from '../icons.js?v=aaa034e2e9';
-import { avatar } from '../core.js?v=aaa034e2e9';
+import { html } from '../../lib/html.js?v=d5eec88c99';
+import { fmtDate, fmtMonth, fmtShort, relativeDay, diffDays } from '../../lib/dates.js?v=d5eec88c99';
+import { formatMoney } from '../../lib/money.js?v=d5eec88c99';
+import { expandEvent } from '../../data/recurrence.js?v=d5eec88c99';
+import { PRIORITY, TASK_REPEAT, RSVP } from '../../data/model.js?v=d5eec88c99';
+import { icon } from '../icons.js?v=d5eec88c99';
+import { avatar } from '../core.js?v=d5eec88c99';
 
 export function pageHead(title, sub = '', actions = '') {
   return html`<div class="page-head"><div><h1 class="page-title" tabindex="-1">${title}</h1>${sub ? html`<p class="page-sub">${sub}</p>` : ''}</div>${actions ? html`<div class="page-actions">${actions}</div>` : ''}</div>`;
