@@ -1,24 +1,24 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
-import { html, render as toHTML } from '../lib/html.js?v=d5eec88c99';
-import { fmtDateTime, monthOf } from '../lib/dates.js?v=d5eec88c99';
-import { createRepo } from '../data/repo.js?v=d5eec88c99';
-import { createStore, MemoryStorage } from '../data/store.js?v=d5eec88c99';
-import { buildSeed } from '../data/seed.js?v=d5eec88c99';
-import { colorValue, PURPOSES } from '../data/model.js?v=d5eec88c99';
-import { icon } from './icons.js?v=d5eec88c99';
-import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=d5eec88c99';
+import { html, render as toHTML } from '../lib/html.js?v=13acc88f70';
+import { fmtDateTime, monthOf } from '../lib/dates.js?v=13acc88f70';
+import { createRepo } from '../data/repo.js?v=13acc88f70';
+import { createStore, MemoryStorage } from '../data/store.js?v=13acc88f70';
+import { buildSeed } from '../data/seed.js?v=13acc88f70';
+import { colorValue, PURPOSES } from '../data/model.js?v=13acc88f70';
+import { icon } from './icons.js?v=13acc88f70';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=13acc88f70';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
-} from './forms.js?v=d5eec88c99';
-import { occFromKey } from './views/shared.js?v=d5eec88c99';
-import * as overview from './views/overview.js?v=d5eec88c99';
-import * as calendar from './views/calendar.js?v=d5eec88c99';
-import * as money from './views/money.js?v=d5eec88c99';
-import * as tasks from './views/tasks.js?v=d5eec88c99';
-import * as vault from './views/vault.js?v=d5eec88c99';
-import * as groups from './views/groups.js?v=d5eec88c99';
-import * as settings from './views/settings.js?v=d5eec88c99';
-import * as cloud from '../data/cloud.js?v=d5eec88c99';
+} from './forms.js?v=13acc88f70';
+import { occFromKey } from './views/shared.js?v=13acc88f70';
+import * as overview from './views/overview.js?v=13acc88f70';
+import * as calendar from './views/calendar.js?v=13acc88f70';
+import * as money from './views/money.js?v=13acc88f70';
+import * as tasks from './views/tasks.js?v=13acc88f70';
+import * as vault from './views/vault.js?v=13acc88f70';
+import * as groups from './views/groups.js?v=13acc88f70';
+import * as settings from './views/settings.js?v=13acc88f70';
+import * as cloud from '../data/cloud.js?v=13acc88f70';
 
 // ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
 let storageWarning = '';
@@ -589,6 +589,20 @@ if (!repo.isReady() && !/^#\/?join\//.test(location.hash)) {
   if (saved && CLOUD_TOKEN.test(saved)) history.replaceState(null, '', `#/join/${saved}`);
 }
 if (/^#\/?join\/[0-9a-f]{64}$/i.test(location.hash) && !repo.isReady()) session.set(INVITE_KEY, location.hash.split('/').pop());
+// iPhone／Android 的主畫面 App 切到背景後，再點開常常不會重新載入，只是從背景叫回來。
+// 離開超過 3 分鐘再回來，就當作重新打開 App，回到「總覽」；表單填到一半（有對話框開著）時不打斷
+const BACK_TO_OVERVIEW_MS = 3 * 60 * 1000;
+let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : null;
+function backToOverview() {
+  if (document.querySelector('dialog[open]') || !repo.isReady() || /^#\/?(join|device)\//.test(location.hash)) return;
+  if (location.hash !== '#/overview') { location.hash = '#/overview'; window.scrollTo(0, 0); }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  if (hiddenAt && Date.now() - hiddenAt >= BACK_TO_OVERVIEW_MS) backToOverview();
+  hiddenAt = null;
+});
+window.addEventListener('pageshow', (e) => { if (e.persisted) backToOverview(); }); // 從瀏覽器快取直接還原頁面時
 onRoute();
 setTimeout(checkReminders, 1500);
 setInterval(checkReminders, 30000);
