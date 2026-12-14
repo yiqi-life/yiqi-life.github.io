@@ -694,3 +694,8 @@ h1, h2, h3 { font-weight: 700; letter-spacing: .02em; }
 .qr-box { display: grid; place-items: center; margin: 8px 0 14px; }
 .qr-box svg { width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px; }
 .ob-login { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; justify-items: start; }
+
+/* iPhone／手機：輸入欄位字小於 16px 時，點下去畫面會自動放大，所以觸控裝置上一律用 16px */
+@media (pointer: coarse) {
+  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px; }
+}

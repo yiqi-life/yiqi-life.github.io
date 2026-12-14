@@ -1,5 +1,5 @@
 // 分攤、結算與預算的純計算函式（不碰儲存，方便測試）。
-import { formatMoney } from '../lib/money.js?v=13acc88f70';
+import { formatMoney } from '../lib/money.js?v=f2d8d1de26';
 
 export const SPLIT_LABEL = { equal: '全體平均分攤', selected: '指定成員平均分攤', custom: '自訂金額' };
 

@@ -1,10 +1,10 @@
-import { html } from '../../lib/html.js?v=13acc88f70';
-import { addDays, fmtDate, monthOf, fmtDateTime, nowParts } from '../../lib/dates.js?v=13acc88f70';
-import { formatMoney } from '../../lib/money.js?v=13acc88f70';
-import { icon } from '../icons.js?v=13acc88f70';
-import { empty, progress, person, avatar } from '../core.js?v=13acc88f70';
-import { eventRow, taskRow } from './shared.js?v=13acc88f70';
-import { PURPOSES } from '../../data/model.js?v=13acc88f70';
+import { html } from '../../lib/html.js?v=f2d8d1de26';
+import { addDays, fmtDate, monthOf, fmtDateTime, nowParts } from '../../lib/dates.js?v=f2d8d1de26';
+import { formatMoney } from '../../lib/money.js?v=f2d8d1de26';
+import { icon } from '../icons.js?v=f2d8d1de26';
+import { empty, progress, person, avatar } from '../core.js?v=f2d8d1de26';
+import { eventRow, taskRow } from './shared.js?v=f2d8d1de26';
+import { PURPOSES } from '../../data/model.js?v=f2d8d1de26';
 
 export const title = '總覽';
 

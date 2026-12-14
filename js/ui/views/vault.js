@@ -1,10 +1,10 @@
-import { html } from '../../lib/html.js?v=13acc88f70';
-import { fmtDate, relativeDay, diffDays } from '../../lib/dates.js?v=13acc88f70';
-import { INFO_TYPES } from '../../data/model.js?v=13acc88f70';
-import { icon } from '../icons.js?v=13acc88f70';
-import { empty, toast } from '../core.js?v=13acc88f70';
-import { pageHead } from './shared.js?v=13acc88f70';
-import { openInfoDetail, visBadge } from '../forms.js?v=13acc88f70';
+import { html } from '../../lib/html.js?v=f2d8d1de26';
+import { fmtDate, relativeDay, diffDays } from '../../lib/dates.js?v=f2d8d1de26';
+import { INFO_TYPES } from '../../data/model.js?v=f2d8d1de26';
+import { icon } from '../icons.js?v=f2d8d1de26';
+import { empty, toast } from '../core.js?v=f2d8d1de26';
+import { pageHead } from './shared.js?v=f2d8d1de26';
+import { openInfoDetail, visBadge } from '../forms.js?v=f2d8d1de26';
 
 export const title = '重要資料';
 

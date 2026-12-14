@@ -1,9 +1,9 @@
-import { html, raw } from '../../lib/html.js?v=13acc88f70';
-import { CURRENCIES } from '../../lib/money.js?v=13acc88f70';
-import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=13acc88f70';
-import { icon } from '../icons.js?v=13acc88f70';
-import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=13acc88f70';
-import { pageHead } from './shared.js?v=13acc88f70';
+import { html, raw } from '../../lib/html.js?v=f2d8d1de26';
+import { CURRENCIES } from '../../lib/money.js?v=f2d8d1de26';
+import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=f2d8d1de26';
+import { icon } from '../icons.js?v=f2d8d1de26';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=f2d8d1de26';
+import { pageHead } from './shared.js?v=f2d8d1de26';
 
 const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 async function qrSvg(text) {
@@ -110,7 +110,8 @@ export function render(ctx) {
         <ul class="facts">
           <li>群組資料彼此隔離：只有該群組的成員看得到該群組的內容。</li>
           <li>個人空間只有你看得到；群組內標示「只有我」的行程、待辦與資料卡，管理員也看不到。</li>
-          ${cloud ? html`<li>資料存放在 Supabase 雲端資料庫（東京機房），傳輸全程 HTTPS 加密。誰能看、誰能改由<strong>資料庫的權限規則</strong>檢查，不是只靠畫面隱藏；附件存在私人儲存空間，只有群組成員能透過短時效連結開啟。</li>` : html`<li>示範版的權限檢查在瀏覽器端執行，資料沒有加密。正式上線需要伺服器端驗證與加密儲存。</li>`}
+          ${cloud ? html`<li>資料存放在 Supabase 雲端資料庫（東京機房），傳輸全程 HTTPS 加密。誰能看、誰能改由<strong>資料庫的權限規則</strong>檢查，不是只靠畫面隱藏；附件存在私人儲存空間，只有群組成員能透過短時效連結開啟。</li>
+          <li>為了讓 App 打開時馬上看得到內容，這台裝置會保留一份<strong>最近一次從雲端讀到的資料</strong>（不含附件），打開後會立刻向雲端更新。按「登出」時會一併刪除。</li>` : html`<li>示範版的權限檢查在瀏覽器端執行，資料沒有加密。正式上線需要伺服器端驗證與加密儲存。</li>`}
         </ul>
       </section>
 
@@ -203,6 +204,7 @@ export const actions = {
     if (!ok) return;
     try { await ctx.cloud.signOutEverywhere(); } catch { /* 離線時也要能登出這台裝置 */ }
     try { localStorage.removeItem(ctx.cloud.AUTH_KEY); } catch { /* 忽略 */ }
+    ctx.cloud.clearCachedState();
     location.hash = '#/overview';
     location.reload();
   },

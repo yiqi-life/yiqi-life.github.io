@@ -6,16 +6,15 @@
 // 3. 雲端拒絕（例如權限不足）時，顯示原因並重新從雲端載入，畫面回到雲端的真實狀態。
 // 4. 斷線時保留佇列，恢復連線後自動重送；有未送出的變更時，關閉分頁會提醒。
 
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=13acc88f70';
-import { fromRows, diffToOps } from './cloud-map.js?v=13acc88f70';
-import { StorageError } from './store.js?v=13acc88f70';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=f2d8d1de26';
+import { fromRows, diffToOps } from './cloud-map.js?v=f2d8d1de26';
+import { StorageError } from './store.js?v=f2d8d1de26';
 
 // 雲端回傳的錯誤（訊息已翻成中文，可以直接顯示給使用者）
 export class CloudError extends Error {
   constructor(message, options) { super(message, options); this.name = 'CloudError'; }
 }
 
-const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
 const PROJECT_REF = new URL(SUPABASE_URL).hostname.split('.')[0];
 export const AUTH_KEY = `sb-${PROJECT_REF}-auth-token`;
 
@@ -26,7 +25,8 @@ export function hasCloudSession() {
 
 let clientPromise = null;
 export function getClient() {
-  clientPromise ||= import(SDK_URL).then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  // 網址要直接寫在 import() 裡：發布時建置程式會把它換成打包好的同版本元件（不再從外部 CDN 下載）
+  clientPromise ||= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm').then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: AUTH_KEY },
   })).catch((e) => { clientPromise = null; throw new CloudError('無法載入雲端連線元件，請確認網路後再試', { cause: e }); });
   return clientPromise;
@@ -102,8 +102,37 @@ export async function redeemLoginLink(token) {
 }
 
 export async function signOutEverywhere() {
+  clearCachedState();
   const sb = await getClient();
   await sb.auth.signOut({ scope: 'local' });
+}
+
+// ───────── 這台裝置上的資料副本（讓 App 打開時可以馬上顯示） ─────────
+// 只存雲端讀回來的狀態、依帳號分開；換帳號或登出時刪除。打開 App 後仍會立刻向雲端重新讀取最新資料。
+const CACHE_PREFIX = 'yiqi-cloud-cache:';
+function sessionUserId() {
+  try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null')?.user?.id || null; } catch { return null; }
+}
+export function loadCachedState() {
+  const uid = sessionUserId();
+  if (!uid) return null;
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_PREFIX + uid) || 'null');
+    return c?.session?.userId === uid ? c : null;
+  } catch { return null; }
+}
+export function clearCachedState() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(CACHE_PREFIX)) localStorage.removeItem(k);
+    }
+  } catch { /* 瀏覽器不允許儲存時略過 */ }
+}
+function saveCachedState(state) {
+  if (!state?.session?.userId) return;
+  clearCachedState();
+  try { localStorage.setItem(CACHE_PREFIX + state.session.userId, JSON.stringify(state)); } catch { /* 空間不足就不保留副本 */ }
 }
 
 // 讀取一個資料表的全部可見資料（超過 1000 筆時分頁）
@@ -129,11 +158,17 @@ export async function fetchState() {
     events: '*, event_participants(user_id, status)', transactions: '*, transaction_splits(user_id, amount)',
     settlements: '*', budgets: '*', tasks: '*', shopping_items: '*', info_cards: '*', attachments: '*',
   };
-  const entries = await Promise.all(Object.entries(tables).map(async ([t, cols]) => [t, await selectAll(sb, t, cols)]));
+  // 所有資料表同時讀取（不要一個等一個）
+  const [entries, activities, reads, prefs] = await Promise.all([
+    Promise.all(Object.entries(tables).map(async ([t, cols]) => [t, await selectAll(sb, t, cols)])),
+    sb.from('activities').select('*').order('created_at', { ascending: false }).limit(500).then(check),
+    sb.from('activity_reads').select('activity_id').then(check),
+    sb.from('user_prefs').select('prefs').eq('user_id', me).maybeSingle().then(check),
+  ]);
   const rows = Object.fromEntries(entries);
-  rows.activities = check(await sb.from('activities').select('*').order('created_at', { ascending: false }).limit(500));
-  rows.activity_reads = check(await sb.from('activity_reads').select('activity_id'));
-  rows.user_prefs = check(await sb.from('user_prefs').select('prefs').eq('user_id', me).maybeSingle());
+  rows.activities = activities;
+  rows.activity_reads = reads;
+  rows.user_prefs = prefs;
   return fromRows(rows, me);
 }
 
@@ -184,12 +219,14 @@ export async function attachmentUrl(path) {
 }
 
 // ───────── 雲端 store（給 repo 使用，介面與本機 store 相同） ─────────
-export function createCloudStore(initial) {
+// stale：initial 是這台裝置上次存下的副本，畫面先顯示它，同步狀態顯示「同步中」直到從雲端讀回最新資料
+export function createCloudStore(initial, { stale = false } = {}) {
   let shadow = initial;                // 本機目前認定的狀態（包含尚未送出的變更）
   let queue = [];                      // 等待送出的操作
   let running = false;
   let version = 0;                     // 每次本機變更 +1，用來判斷背景重新載入是否過時
-  let status = { state: 'synced', pending: 0, error: null, at: new Date().toISOString() };
+  let status = { state: stale ? 'syncing' : 'synced', pending: 0, error: null, at: new Date().toISOString() };
+  if (!stale) saveCachedState(initial);
   const listeners = new Set();
   const handlers = { onRevert: null, onError: null };
   const setStatus = (s) => { status = { ...status, ...s, pending: queue.length }; listeners.forEach((f) => f(status)); };
@@ -251,11 +288,12 @@ export function createCloudStore(initial) {
       const v = version;
       let fresh;
       try { fresh = await fetchState(); } catch (e) { setStatus({ state: 'offline', error: cloudError(e).message }); return false; }
-      if (!fresh) return false;
+      if (!fresh) return 'signed-out'; // 登入狀態已失效
       if (!force && v !== version) return 'busy';
       shadow = fresh;
+      saveCachedState(fresh);
       handlers.onRevert?.();
-      if (status.state !== 'syncing') setStatus({ state: 'synced', error: force ? status.error : null, at: new Date().toISOString() });
+      if (!queue.length && !running) setStatus({ state: 'synced', error: force ? status.error : null, at: new Date().toISOString() });
       return true;
     },
   };

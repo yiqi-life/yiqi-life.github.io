@@ -1,24 +1,24 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
-import { html, render as toHTML } from '../lib/html.js?v=13acc88f70';
-import { fmtDateTime, monthOf } from '../lib/dates.js?v=13acc88f70';
-import { createRepo } from '../data/repo.js?v=13acc88f70';
-import { createStore, MemoryStorage } from '../data/store.js?v=13acc88f70';
-import { buildSeed } from '../data/seed.js?v=13acc88f70';
-import { colorValue, PURPOSES } from '../data/model.js?v=13acc88f70';
-import { icon } from './icons.js?v=13acc88f70';
-import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=13acc88f70';
+import { html, render as toHTML } from '../lib/html.js?v=f2d8d1de26';
+import { fmtDateTime, monthOf } from '../lib/dates.js?v=f2d8d1de26';
+import { createRepo } from '../data/repo.js?v=f2d8d1de26';
+import { createStore, MemoryStorage } from '../data/store.js?v=f2d8d1de26';
+import { buildSeed } from '../data/seed.js?v=f2d8d1de26';
+import { colorValue, PURPOSES } from '../data/model.js?v=f2d8d1de26';
+import { icon } from './icons.js?v=f2d8d1de26';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=f2d8d1de26';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
-} from './forms.js?v=13acc88f70';
-import { occFromKey } from './views/shared.js?v=13acc88f70';
-import * as overview from './views/overview.js?v=13acc88f70';
-import * as calendar from './views/calendar.js?v=13acc88f70';
-import * as money from './views/money.js?v=13acc88f70';
-import * as tasks from './views/tasks.js?v=13acc88f70';
-import * as vault from './views/vault.js?v=13acc88f70';
-import * as groups from './views/groups.js?v=13acc88f70';
-import * as settings from './views/settings.js?v=13acc88f70';
-import * as cloud from '../data/cloud.js?v=13acc88f70';
+} from './forms.js?v=f2d8d1de26';
+import { occFromKey } from './views/shared.js?v=f2d8d1de26';
+import * as overview from './views/overview.js?v=f2d8d1de26';
+import * as calendar from './views/calendar.js?v=f2d8d1de26';
+import * as money from './views/money.js?v=f2d8d1de26';
+import * as tasks from './views/tasks.js?v=f2d8d1de26';
+import * as vault from './views/vault.js?v=f2d8d1de26';
+import * as groups from './views/groups.js?v=f2d8d1de26';
+import * as settings from './views/settings.js?v=f2d8d1de26';
+import * as cloud from '../data/cloud.js?v=f2d8d1de26';
 
 // ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
 let storageWarning = '';
@@ -35,8 +35,11 @@ function pickStorage() {
 }
 // 有雲端登入狀態時改用雲端資料；否則沿用本機（示範／本機帳號）
 let bootError = null;
+let staleBoot = false; // 先用這台裝置上次的資料副本顯示畫面，背景再從雲端讀取最新資料
 async function pickStore() {
   if (cloud.cloudConfigured() && cloud.hasCloudSession()) {
+    const cached = cloud.loadCachedState();
+    if (cached) { staleBoot = true; return cloud.createCloudStore(cached, { stale: true }); }
     try {
       // 網路卡住時不要一直停在「載入中」：20 秒後改顯示可以重試的畫面
       const state = await Promise.race([
@@ -45,6 +48,7 @@ async function pickStore() {
       ]);
       if (state) return cloud.createCloudStore(state);
       localStorage.removeItem(cloud.AUTH_KEY); // 登入狀態已失效
+      cloud.clearCachedState();
     } catch (e) {
       bootError = e;
       return createStore({ storage: new MemoryStorage() });
@@ -560,6 +564,19 @@ if (isCloud()) {
   const open = session.get(OPEN_SPACE_KEY);
   session.remove(OPEN_SPACE_KEY);
   if (open) { try { repo.getSpace(open); ui.spaceId = open; repo.rememberSpace(open); setTimeout(() => toast(`已加入「${repo.getSpace(open).name}」`), 300); } catch { /* 群組不存在就留在預設空間 */ } }
+  if (staleBoot) {
+    // 畫面已用上次的副本顯示，現在向雲端讀取最新資料（讀到後畫面自動更新；連不上時同步狀態會顯示「離線」）
+    const firstSync = async () => {
+      const r = await store.refresh();
+      if (r === 'busy') setTimeout(firstSync, 1000);
+      else if (r === 'signed-out') {
+        try { localStorage.removeItem(cloud.AUTH_KEY); } catch { /* 忽略 */ }
+        cloud.clearCachedState();
+        location.reload();
+      }
+    };
+    firstSync();
+  }
 } else {
   window.addEventListener('storage', (e) => { if (e.key === store.key) { closeAllDialogs(); repo.reloadFromStore(); toast('偵測到其他分頁的變更，已重新載入資料', { type: 'info' }); } });
 }
