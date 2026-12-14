@@ -1,24 +1,24 @@
 // 新增／編輯／檢視對話框：行程、帳目、待辦、採買、資料卡、群組。
-import { html, raw } from '../lib/html.js?v=f2d8d1de26';
-import { addDays, fmtDate, fmtShort, nowParts, TZ_LABEL, diffDays, relativeDay } from '../lib/dates.js?v=f2d8d1de26';
-import { CURRENCIES, formatMoney, parseAmount, toInputString, convertToBase } from '../lib/money.js?v=f2d8d1de26';
-import { buildSplits, SPLIT_LABEL } from '../data/finance.js?v=f2d8d1de26';
-import { FREQ_LABEL } from '../data/recurrence.js?v=f2d8d1de26';
-import { attachmentUrl } from '../data/cloud.js?v=f2d8d1de26';
+import { html, raw } from '../lib/html.js?v=fbe633cf92';
+import { addDays, fmtDate, fmtShort, nowParts, diffDays, relativeDay } from '../lib/dates.js?v=fbe633cf92';
+import { CURRENCIES, formatMoney, parseAmount, toInputString, convertToBase } from '../lib/money.js?v=fbe633cf92';
+import { buildSplits, SPLIT_LABEL } from '../data/finance.js?v=fbe633cf92';
+import { FREQ_LABEL } from '../data/recurrence.js?v=fbe633cf92';
+import { attachmentUrl } from '../data/cloud.js?v=fbe633cf92';
 import {
   RSVP, REMINDERS, reminderLabel, PRIORITY, TASK_REPEAT, VISIBILITY, INFO_TYPES, LINK_TYPES, GROUP_ICONS, GROUP_COLORS, PURPOSES, colorValue,
-} from '../data/model.js?v=f2d8d1de26';
+} from '../data/model.js?v=fbe633cf92';
 import {
-  openDialog, confirmDialog, chooseDialog, toast, field, textarea, select, checkbox, radios, avatar, person, badge, attempt, errorMessage,
-} from './core.js?v=f2d8d1de26';
-import { icon } from './icons.js?v=f2d8d1de26';
+  openDialog, confirmDialog, chooseDialog, toast, field, textarea, select, checkbox, radios, avatar, person, badge, attempt, errorMessage, moreOptions,
+} from './core.js?v=fbe633cf92';
+import { icon } from './icons.js?v=fbe633cf92';
 
 // ───────── 共用片段 ─────────
 function spacePicker(repo, gid, editable, mode = 'choose') {
   const s = repo.getSpace(gid);
   const note = s.kind === 'personal'
-    ? html`${icon('lock', { size: 16 })} 儲存在<strong>個人空間</strong>：只有你看得到`
-    : html`${icon('users', { size: 16 })} 儲存在<strong>${s.icon} ${s.name}</strong>（${s.memberCount} 位成員）。${mode === 'all' ? '群組內所有成員都看得到。' : '誰看得到依下方「可見範圍」而定。'}`;
+    ? html`${icon('lock', { size: 16 })} 只有你看得到`
+    : html`${icon('users', { size: 16 })} ${mode === 'all' ? `${s.memberCount} 位成員都看得到` : `${s.memberCount} 位成員`}`;
   if (!editable) return html`<div class="space-banner" style="--accent:${colorValue(s.color)}">${note}</div>`;
   const spaces = repo.listSpaces({ includeArchived: false });
   return html`<div class="space-pick field-wide" style="--accent:${colorValue(s.color)}">
@@ -78,7 +78,7 @@ function attachmentsField(repo, ids = [], label = '收據／附件') {
   return html`<div class="field field-wide"><span class="label">${label}</span>
     <ul class="att-list" data-att-list>${list.map(attItem)}</ul>
     <label class="btn btn-ghost btn-sm file-btn">${icon('paperclip', { size: 16 })} 加入圖片或 PDF<input type="file" accept="image/*,application/pdf" multiple data-attach class="sr-only"></label>
-    <p class="hint">${icon('info', { size: 14 })} 附件只存在<strong>這個瀏覽器</strong>（本機），未上傳雲端、未加密；圖片會自動壓縮。清除瀏覽器資料或換裝置後就看不到。</p>
+    <p class="hint">${repo.mode() === 'cloud' ? '會上傳到雲端的私人空間，只有群組成員能開啟。圖片會自動壓縮。' : '只存在這個瀏覽器，換裝置或清除瀏覽器資料後就看不到。'}</p>
     <p class="field-error" data-error-for="attachments"></p></div>`;
 }
 function readAsDataURL(file) {
@@ -191,29 +191,31 @@ function eventBody(repo, gid, d, { editing, event }) {
   return html`<div class="form-grid ev-form" data-allday="${d.allDay ? 1 : 0}" data-freq="${d.freq}">
     ${spacePicker(repo, gid, !editing)}
     ${field({ label: '標題', name: 'title', value: d.title, required: true, placeholder: '例如：週末家庭聚餐', wide: true, attrs: 'maxlength="60" autocomplete="off"' })}
-    <div class="field-wide">${checkbox({ label: '全天行程', name: 'allDay', checked: d.allDay })}</div>
-    ${field({ label: '開始日期', name: 'startDate', type: 'date', value: d.startDate, required: true })}
+    ${field({ label: '日期', name: 'startDate', type: 'date', value: d.startDate, required: true })}
+    <div class="all-day-row">${checkbox({ label: '全天', name: 'allDay', checked: d.allDay })}</div>
     <div class="time-only">${field({ label: '開始時間', name: 'startTime', type: 'time', value: d.startTime, required: true })}</div>
-    ${field({ label: '結束日期', name: 'endDate', type: 'date', value: d.endDate, required: true, hint: '跨日行程請選擇隔天或之後的日期' })}
     <div class="time-only">${field({ label: '結束時間', name: 'endTime', type: 'time', value: d.endTime, required: true })}</div>
-    <p class="hint field-wide">${icon('clock', { size: 14 })} 時間以${TZ_LABEL}顯示與儲存。全天行程的提醒以當天 09:00 為基準。</p>
-    ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, required: true, hint: '可在「群組 › 分類管理」新增分類' })}
-    ${field({ label: '地點', name: 'location', value: d.location, placeholder: '選填', attrs: 'maxlength="100"' })}
     ${personal ? html`<input type="hidden" name="participantIds" value="${repo.currentUser().id}">` : html`
-      <fieldset class="field field-wide"><legend>參與成員</legend>
+      <fieldset class="field field-wide"><legend>誰要參加</legend>
         <div class="chip-checks">${members.map((u) => checkbox({ name: 'participantIds', value: u.id, checked: d.participantIds.includes(u.id), label: html`${avatar(u, { size: 20 })} ${u.name}` }))}</div>
-        <p class="hint">被加入的成員會收到站內通知，並可回覆「參加／不參加」。</p>
         <p class="field-error" data-error-for="participantIds"></p></fieldset>`}
-    ${select({ label: '提醒', name: 'reminderMinutes', value: d.reminderMinutes ?? '', options: REMINDERS.map(([v, l]) => [v ?? '', l]), hint: '提醒只在 App 開啟時於站內顯示' })}
-    ${select({ label: '重複', name: 'freq', value: d.freq, options: Object.entries(FREQ_LABEL) })}
-    <div class="until-only">${field({ label: '重複到（選填）', name: 'until', type: 'date', value: d.until, hint: '留空表示持續重複' })}</div>
-    <p class="field-error field-wide" data-error-for="recurrence"></p>
-    ${personal ? html`<input type="hidden" name="visibility" value="group">` : radios({
-      legend: '可見範圍', name: 'visibility', value: d.visibility,
-      options: [['group', VISIBILITY.group.label, VISIBILITY.group.hint], ['private', VISIBILITY.private.label, '只有你看得到，不能邀請他人']],
+    ${moreOptions(html`
+      ${field({ label: '結束日期', name: 'endDate', type: 'date', value: d.endDate, required: true, hint: '跨日行程才需要改' })}
+      ${field({ label: '地點', name: 'location', value: d.location, attrs: 'maxlength="100"' })}
+      ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, required: true })}
+      ${select({ label: '提醒', name: 'reminderMinutes', value: d.reminderMinutes ?? '', options: REMINDERS.map(([v, l]) => [v ?? '', l]), hint: 'App 開著時才會提醒' })}
+      ${select({ label: '重複', name: 'freq', value: d.freq, options: Object.entries(FREQ_LABEL) })}
+      <div class="until-only">${field({ label: '重複到（選填）', name: 'until', type: 'date', value: d.until, hint: '留空表示一直重複' })}</div>
+      <p class="field-error field-wide" data-error-for="recurrence"></p>
+      ${personal ? html`<input type="hidden" name="visibility" value="group">` : radios({
+        legend: '誰看得到', name: 'visibility', value: d.visibility,
+        options: [['group', VISIBILITY.group.label, ''], ['private', VISIBILITY.private.label, '不能邀請其他人']],
+      })}
+      ${textarea({ label: '備註', name: 'note', value: d.note, placeholder: '例如要帶的東西' })}
+      ${linkPicker(repo, gid, d.links, event && { type: 'event', id: event.id })}`, {
+      open: !!(d.location || d.note || d.freq !== 'none' || d.links.length || d.endDate !== d.startDate || d.visibility === 'private'),
+      summary: '地點、提醒、重複、跨日、備註',
     })}
-    ${textarea({ label: '備註', name: 'note', value: d.note, placeholder: '選填，例如要攜帶的物品' })}
-    ${linkPicker(repo, gid, d.links, event && { type: 'event', id: event.id })}
   </div>`;
 }
 function eventChange(repo, state, e, api, editing, event) {
@@ -395,12 +397,7 @@ function txBody(repo, gid, d, { editing, tx }) {
     ${spacePicker(repo, gid, !editing, 'all')}
     ${radios({ legend: '類型', name: 'type', value: d.type, options: [['expense', '支出'], ['income', '收入']] })}
     ${field({ label: '標題', name: 'title', value: d.title, required: true, wide: true, placeholder: d.type === 'income' ? '例如：薪資、家用轉入' : '例如：全聯採買', attrs: 'maxlength="40" autocomplete="off"' })}
-    ${field({ label: '金額', name: 'amount', value: d.amount, required: true, prefix: cur.symbol, attrs: `inputmode="${cur.decimals ? 'decimal' : 'numeric'}" autocomplete="off"`, hint: cur.decimals ? `最多 ${cur.decimals} 位小數` : '請輸入整數' })}
-    ${select({ label: '幣別', name: 'currency', value: d.currency, options: Object.values(CURRENCIES).map((c) => [c.code, `${c.name}（${c.code}）`]) })}
-    <div class="fx-only field-wide fx-row">
-      ${field({ label: `匯率：1 ${cur.name} ＝ ? 新台幣`, name: 'rate', value: d.rate, required: true, attrs: 'inputmode="decimal" autocomplete="off"', hint: '匯率由你手動輸入，App 不會自動抓取' })}
-      <p class="fx-preview" data-live="fx" aria-live="polite"></p>
-    </div>
+    ${field({ label: '金額', name: 'amount', value: d.amount, required: true, prefix: cur.symbol, attrs: `inputmode="${cur.decimals ? 'decimal' : 'numeric'}" autocomplete="off"`, hint: cur.decimals ? `最多 ${cur.decimals} 位小數` : '' })}
     ${field({ label: '日期', name: 'date', type: 'date', value: d.date, required: true })}
     ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, required: true })}
     ${personal ? html`<input type="hidden" name="payerId" value="${repo.currentUser().id}">` : select({
@@ -419,10 +416,18 @@ function txBody(repo, gid, d, { editing, tx }) {
         <p class="split-summary" data-live="split" aria-live="polite"></p>
         <p class="field-error" data-error-for="splits" role="alert"></p>
       </fieldset>` : ''}
-    ${personal && d.type === 'expense' ? html`<p class="hint field-wide">個人空間的支出只算在你自己身上，不會分攤。</p>` : ''}
-    ${textarea({ label: '備註', name: 'note', value: d.note, max: 500 })}
-    ${attachmentsField(repo, d.attachmentIds)}
-    ${linkPicker(repo, gid, d.links, tx && { type: 'transaction', id: tx.id })}
+    ${moreOptions(html`
+      ${select({ label: '幣別', name: 'currency', value: d.currency, options: Object.values(CURRENCIES).map((c) => [c.code, `${c.name}（${c.code}）`]) })}
+      <div class="fx-only field-wide fx-row">
+        ${field({ label: `匯率：1 ${cur.name} ＝ ? 新台幣`, name: 'rate', value: d.rate, required: true, attrs: 'inputmode="decimal" autocomplete="off"', hint: '請自己輸入匯率' })}
+        <p class="fx-preview" data-live="fx" aria-live="polite"></p>
+      </div>
+      ${textarea({ label: '備註', name: 'note', value: d.note, max: 500 })}
+      ${attachmentsField(repo, d.attachmentIds, '收據或照片')}
+      ${linkPicker(repo, gid, d.links, tx && { type: 'transaction', id: tx.id })}`, {
+      open: !!(d.currency !== 'TWD' || d.note || d.attachmentIds.length || d.links.length),
+      summary: '外幣、備註、收據照片',
+    })}
   </div>`;
 }
 function updateTxLive(repo, gid, api) {
@@ -554,15 +559,19 @@ function taskBody(repo, gid, d, { editing, task }) {
   const cats = catOptions(repo, gid, 'task');
   return html`<div class="form-grid">
     ${spacePicker(repo, gid, !editing)}
-    ${field({ label: '待辦名稱', name: 'title', value: d.title, required: true, wide: true, placeholder: '例如：倒垃圾、繳電費', attrs: 'maxlength="60" autocomplete="off"' })}
-    ${textarea({ label: '說明', name: 'description', value: d.description, rows: 2, max: 500 })}
-    ${personal ? html`<input type="hidden" name="assigneeId" value="${repo.currentUser().id}">` : select({ label: '負責人', name: 'assigneeId', value: d.assigneeId || '', options: [['', '未指派'], ...members.map((u) => [u.id, u.name])] })}
+    ${field({ label: '要做什麼', name: 'title', value: d.title, required: true, wide: true, placeholder: '例如：倒垃圾、繳電費', attrs: 'maxlength="60" autocomplete="off"' })}
+    ${personal ? html`<input type="hidden" name="assigneeId" value="${repo.currentUser().id}">` : select({ label: '誰負責', name: 'assigneeId', value: d.assigneeId || '', options: [['', '未指派'], ...members.map((u) => [u.id, u.name])] })}
     ${field({ label: '期限', name: 'dueDate', type: 'date', value: d.dueDate || '' })}
-    ${select({ label: '優先程度', name: 'priority', value: d.priority, options: Object.entries(PRIORITY).map(([k, v]) => [k, `${v.icon} ${v.label}`]) })}
-    ${select({ label: '分類', name: 'categoryId', value: d.categoryId, options: cats, required: true })}
-    ${select({ label: '重複', name: 'repeat', value: d.repeat, options: Object.entries(TASK_REPEAT), hint: '重複待辦完成後，會自動排出下一次' })}
-    ${personal ? html`<input type="hidden" name="visibility" value="group">` : radios({ legend: '可見範圍', name: 'visibility', value: d.visibility, options: [['group', VISIBILITY.group.label, VISIBILITY.group.hint], ['private', VISIBILITY.private.label, '私人待辦只能指派給自己']] })}
-    ${linkPicker(repo, gid, d.links, task && { type: 'task', id: task.id })}
+    ${moreOptions(html`
+      ${textarea({ label: '說明', name: 'description', value: d.description, rows: 2, max: 500 })}
+      ${select({ label: '重複', name: 'repeat', value: d.repeat, options: Object.entries(TASK_REPEAT), hint: '完成後會自動排出下一次' })}
+      ${select({ label: '優先程度', name: 'priority', value: d.priority, options: Object.entries(PRIORITY).map(([k, v]) => [k, `${v.icon} ${v.label}`]) })}
+      ${select({ label: '分類', name: 'categoryId', value: d.categoryId, options: cats, required: true })}
+      ${personal ? html`<input type="hidden" name="visibility" value="group">` : radios({ legend: '誰看得到', name: 'visibility', value: d.visibility, options: [['group', VISIBILITY.group.label, ''], ['private', VISIBILITY.private.label, '只能指派給自己']] })}
+      ${linkPicker(repo, gid, d.links, task && { type: 'task', id: task.id })}`, {
+      open: !!(d.description || d.repeat !== 'none' || d.priority !== 'medium' || d.visibility === 'private' || d.links?.length),
+      summary: '重複、說明、優先程度',
+    })}
   </div>`;
 }
 const readTask = (fd) => ({
@@ -678,15 +687,18 @@ function infoBody(repo, gid, d, { editing, card }) {
     ${select({ label: '類型', name: 'type', value: d.type, options: Object.entries(INFO_TYPES).map(([k, v]) => [k, `${v.icon} ${v.label}`]) })}
     ${field({ label: '標題', name: 'title', value: d.title, required: true, placeholder: '例如：冷氣保固', attrs: 'maxlength="40" autocomplete="off"' })}
     ${textarea({ label: '內容', name: 'content', value: d.content, rows: 4, max: 2000, placeholder: '地址、電話、訂位代號、保固資訊等' })}
-    ${field({ label: '相關日期（選填）', name: 'dueDate', type: 'date', value: d.dueDate || '', hint: '例如保固到期日、繳費期限' })}
-    ${personal ? html`<input type="hidden" name="visibility" value="private"><p class="hint field-wide">${icon('lock', { size: 14 })} 個人空間的資料只有你看得到。</p>` : radios({
-      legend: '可見範圍', name: 'visibility', value: d.visibility, inline: false,
+    ${personal ? html`<input type="hidden" name="visibility" value="private">` : radios({
+      legend: '誰看得到', name: 'visibility', value: d.visibility, inline: false,
       options: Object.entries(VISIBILITY).reverse().map(([k, v]) => [k, v.label, v.hint]),
-      hint: '敏感資料預設「只有我」。改成其他範圍前，請確認對方需要知道。',
     })}
-    <div class="field-wide">${checkbox({ label: '敏感資訊（列表中預設遮蔽，點擊才顯示）', name: 'sensitive', checked: d.sensitive })}</div>
-    ${attachmentsField(repo, d.attachmentIds, '附件（文件、保固卡照片等）')}
-    ${linkPicker(repo, gid, d.links, card && { type: 'info', id: card.id })}
+    ${moreOptions(html`
+      ${field({ label: '相關日期', name: 'dueDate', type: 'date', value: d.dueDate || '', hint: '例如保固到期日、繳費期限' })}
+      <div class="field-wide">${checkbox({ label: '敏感資訊（列表中先遮住，點一下才顯示）', name: 'sensitive', checked: d.sensitive })}</div>
+      ${attachmentsField(repo, d.attachmentIds, '附件（文件、保固卡照片等）')}
+      ${linkPicker(repo, gid, d.links, card && { type: 'info', id: card.id })}`, {
+      open: !!(d.dueDate || !d.sensitive || d.attachmentIds?.length || d.links?.length),
+      summary: '日期、遮住敏感內容、附件',
+    })}
   </div>`;
 }
 const readInfo = (fd) => ({

@@ -1,18 +1,18 @@
-import { html } from '../../lib/html.js?v=f2d8d1de26';
-import { fmtDate, relativeDay, diffDays } from '../../lib/dates.js?v=f2d8d1de26';
-import { INFO_TYPES } from '../../data/model.js?v=f2d8d1de26';
-import { icon } from '../icons.js?v=f2d8d1de26';
-import { empty, toast } from '../core.js?v=f2d8d1de26';
-import { pageHead } from './shared.js?v=f2d8d1de26';
-import { openInfoDetail, visBadge } from '../forms.js?v=f2d8d1de26';
+import { html } from '../../lib/html.js?v=fbe633cf92';
+import { fmtDate, relativeDay, diffDays } from '../../lib/dates.js?v=fbe633cf92';
+import { INFO_TYPES } from '../../data/model.js?v=fbe633cf92';
+import { icon } from '../icons.js?v=fbe633cf92';
+import { empty, toast } from '../core.js?v=fbe633cf92';
+import { pageHead } from './shared.js?v=fbe633cf92';
+import { openInfoDetail, visBadge } from '../forms.js?v=fbe633cf92';
 
 export const title = '重要資料';
 
 export function render(ctx) {
   const { repo, space, ui, today, prefs } = ctx;
   const cards = repo.listInfo(space.id);
-  return html`${pageHead('重要資料', html`${space.icon} ${space.name}・地址、聯絡方式、訂位、保固與繳費資訊`, space.archived ? '' : html`<button type="button" class="btn btn-primary" data-action="new-info">${icon('plus', { size: 18 })} 新增資料卡</button>`)}
-    <p class="notice">${icon('lock', { size: 16 })} 新資料卡預設為「只有我」可見。示範版資料以明文存在這個瀏覽器，<strong>沒有加密</strong>，請勿存放真實的密碼、身分證字號或信用卡號。</p>
+  return html`${pageHead('重要資料', html`${space.icon} ${space.name}`, space.archived ? '' : html`<button type="button" class="btn btn-primary" data-action="new-info">${icon('plus', { size: 18 })} 新增資料卡</button>`)}
+    <p class="notice">${icon('lock', { size: 16 })} 新資料卡預設只有你看得到。請<strong>不要</strong>存放密碼、身分證字號或信用卡號。</p>
     ${cards.length ? html`<ul class="info-grid">${cards.map((c) => {
       const t = INFO_TYPES[c.type];
       const masked = c.sensitive && prefs.maskSensitive && !ui.revealed.has(c.id);

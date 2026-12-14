@@ -1,7 +1,7 @@
 // 共用 UI：對話框、確認、提示訊息與表單欄位。
-import { html, raw, render } from '../lib/html.js?v=f2d8d1de26';
-import { icon } from './icons.js?v=f2d8d1de26';
-import { colorValue } from '../data/model.js?v=f2d8d1de26';
+import { html, raw, render } from '../lib/html.js?v=fbe633cf92';
+import { icon } from './icons.js?v=fbe633cf92';
+import { colorValue } from '../data/model.js?v=fbe633cf92';
 
 let fid = 0;
 const nextId = (name) => `f_${String(name).replace(/[^\w-]/g, '')}_${++fid}`;
@@ -81,7 +81,12 @@ export function openDialog({
 
   const api = {
     el: dlg, form,
-    setBody(content) { bodyEl.innerHTML = render(content); },
+    setBody(content) {
+      // 重畫表單時，維持「更多選項」原本展開的狀態
+      const wasOpen = bodyEl.querySelector('details.more-opts')?.open;
+      bodyEl.innerHTML = render(content);
+      if (wasOpen) bodyEl.querySelector('details.more-opts')?.setAttribute('open', '');
+    },
     setFooter(content) { dlg.querySelector('.foot-extra').innerHTML = render(content); },
     close(result) {
       if (closed) return;
@@ -105,6 +110,8 @@ export function openDialog({
         if (slot) slot.textContent = msg;
         const input = dlg.querySelector(`[name="${k}"]`) || slot?.closest('.field')?.querySelector('input,select,textarea');
         if (input) { input.setAttribute('aria-invalid', 'true'); first ||= input; }
+        // 出錯的欄位收在「更多選項」裡時，自動展開讓使用者看得到
+        for (let d = (slot || input)?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
       }
       const unshown = Object.entries(fields).filter(([k]) => !dlg.querySelector(`[data-error-for="${k}"]`)).map(([, v]) => v);
       let msg = errorMessage(err);
@@ -182,6 +189,13 @@ export function chooseDialog({ title, message, options }) {
 }
 
 // ───────── 表單欄位 ─────────
+/** 不常用的欄位收進「更多選項」：已經填過內容（open）或出錯時會展開 */
+export function moreOptions(content, { open = false, summary = '' } = {}) {
+  return html`<details class="more-opts field-wide" ${open ? raw('open') : ''}>
+    <summary><span class="more-label">更多選項</span>${summary ? html`<span class="more-sum">${summary}</span>` : ''}${icon('chevronD', { size: 18 })}</summary>
+    <div class="form-grid">${content}</div></details>`;
+}
+
 const errSlot = (name) => html`<p class="field-error" data-error-for="${name}" aria-live="polite"></p>`;
 
 export function field({ label, name, type = 'text', value = '', required = false, hint = '', placeholder = '', attrs = '', wide = false, prefix = '' }) {

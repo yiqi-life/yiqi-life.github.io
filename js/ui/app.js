@@ -1,24 +1,24 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
-import { html, render as toHTML } from '../lib/html.js?v=f2d8d1de26';
-import { fmtDateTime, monthOf } from '../lib/dates.js?v=f2d8d1de26';
-import { createRepo } from '../data/repo.js?v=f2d8d1de26';
-import { createStore, MemoryStorage } from '../data/store.js?v=f2d8d1de26';
-import { buildSeed } from '../data/seed.js?v=f2d8d1de26';
-import { colorValue, PURPOSES } from '../data/model.js?v=f2d8d1de26';
-import { icon } from './icons.js?v=f2d8d1de26';
-import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=f2d8d1de26';
+import { html, render as toHTML } from '../lib/html.js?v=fbe633cf92';
+import { fmtDateTime, monthOf } from '../lib/dates.js?v=fbe633cf92';
+import { createRepo } from '../data/repo.js?v=fbe633cf92';
+import { createStore, MemoryStorage } from '../data/store.js?v=fbe633cf92';
+import { buildSeed } from '../data/seed.js?v=fbe633cf92';
+import { colorValue, PURPOSES } from '../data/model.js?v=fbe633cf92';
+import { icon } from './icons.js?v=fbe633cf92';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=fbe633cf92';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
-} from './forms.js?v=f2d8d1de26';
-import { occFromKey } from './views/shared.js?v=f2d8d1de26';
-import * as overview from './views/overview.js?v=f2d8d1de26';
-import * as calendar from './views/calendar.js?v=f2d8d1de26';
-import * as money from './views/money.js?v=f2d8d1de26';
-import * as tasks from './views/tasks.js?v=f2d8d1de26';
-import * as vault from './views/vault.js?v=f2d8d1de26';
-import * as groups from './views/groups.js?v=f2d8d1de26';
-import * as settings from './views/settings.js?v=f2d8d1de26';
-import * as cloud from '../data/cloud.js?v=f2d8d1de26';
+} from './forms.js?v=fbe633cf92';
+import { occFromKey } from './views/shared.js?v=fbe633cf92';
+import * as overview from './views/overview.js?v=fbe633cf92';
+import * as calendar from './views/calendar.js?v=fbe633cf92';
+import * as money from './views/money.js?v=fbe633cf92';
+import * as tasks from './views/tasks.js?v=fbe633cf92';
+import * as vault from './views/vault.js?v=fbe633cf92';
+import * as groups from './views/groups.js?v=fbe633cf92';
+import * as settings from './views/settings.js?v=fbe633cf92';
+import * as cloud from '../data/cloud.js?v=fbe633cf92';
 
 // ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
 let storageWarning = '';
@@ -202,8 +202,8 @@ function cloudOnboarding() {
         <p class="muted small">不需要 Email 或密碼。資料存在雲端，群組成員之間會即時同步。</p>
       </form>
       ${joining ? '' : html`<div class="ob-login"><strong>已經有帳號了？</strong><button type="button" class="btn btn-secondary" data-action="paste-login">${icon('link', { size: 16 })} 貼上登入連結</button>
-        <p class="muted small">在已經登入的裝置上，到「設定 › 在其他裝置登入」按「複製連結」，再回來這裡貼上。加到 iPhone 主畫面的 App 請用這個方式登入。</p></div>`}
-      <div class="ob-honest" role="note"><strong>請先知道：</strong>帳號會記在<strong>這個瀏覽器</strong>裡。如果清除瀏覽器資料、或使用無痕模式，就會回不到這個帳號。之後要在手機或其他電腦用同一個帳號，請到原本裝置的「設定 › 在其他裝置登入」產生登入連結。</div>
+        <p class="muted small">在已登入的裝置打開「設定 › 在其他裝置登入」，複製連結後貼到這裡。</p></div>`}
+      <div class="ob-honest" role="note"><strong>請先知道：</strong>帳號記在<strong>這個瀏覽器</strong>裡，清除瀏覽器資料或用無痕模式就會回不來。換裝置時，到「設定 › 在其他裝置登入」。</div>
       ${storageWarning ? html`<p class="notice">${storageWarning}</p>` : ''}
       <details class="ob-more"><summary>只想先試試看？</summary>
         <div class="ob-actions">
@@ -420,7 +420,7 @@ function openNotifications() {
   const list = repo.listNotifications();
   const unread = repo.unreadCount();
   const body = () => html`<p class="notice small">${icon('info', { size: 14 })} ${isCloud()
-    ? html`站內通知會同步到你的帳號。手機推播還在製作中，目前<strong>要打開 App 才看得到</strong>，不會寄出 Email 或簡訊。`
+    ? html`目前要<strong>打開 App 才看得到</strong>通知，還不會推播到手機。`
     : html`站內通知只存在這台裝置的示範資料中，<strong>沒有寄出 Email、簡訊或推播</strong>。`}</p>
     ${list.length ? html`<ul class="notif-list">${list.map((n) => html`<li class="${n.read ? '' : 'unread'}">
       <span class="g-chip" style="--gc:${colorValue(n.group.color)}">${n.group.icon} ${n.group.name}</span>

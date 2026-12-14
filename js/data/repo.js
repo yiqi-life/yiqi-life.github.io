@@ -2,15 +2,15 @@
 // 注意：這是單機示範版，權限檢查在前端執行；正式產品必須在伺服器端再做一次同樣的檢查。
 import {
   addDays, addMonthsClamp, addMonthStr, fmtShort, isValidDate, isValidTime, nowParts, taipeiToEpoch, diffDays,
-} from '../lib/dates.js?v=f2d8d1de26';
-import { CURRENCIES, BASE_CURRENCY, convertToBase, formatMoney, parseAmount } from '../lib/money.js?v=f2d8d1de26';
-import { expandEvent, isOccurrence, FREQ_LABEL } from './recurrence.js?v=f2d8d1de26';
-import { buildSplits, budgetStatus, computeBalances, monthSummary, suggestTransfers, splitsInBase } from './finance.js?v=f2d8d1de26';
+} from '../lib/dates.js?v=fbe633cf92';
+import { CURRENCIES, BASE_CURRENCY, convertToBase, formatMoney, parseAmount } from '../lib/money.js?v=fbe633cf92';
+import { expandEvent, isOccurrence, FREQ_LABEL } from './recurrence.js?v=fbe633cf92';
+import { buildSplits, budgetStatus, computeBalances, monthSummary, suggestTransfers, splitsInBase } from './finance.js?v=fbe633cf92';
 import {
   GROUP_COLORS, GROUP_ICONS, PURPOSES, RSVP, REMINDERS, PRIORITY, TASK_REPEAT, VISIBILITY, INFO_TYPES, LINK_TYPES,
   defaultCategories, emptyState, inviteCode, personalSpace, uid, SCHEMA_VERSION,
-} from './model.js?v=f2d8d1de26';
-import { StorageError } from './store.js?v=f2d8d1de26';
+} from './model.js?v=fbe633cf92';
+import { StorageError } from './store.js?v=fbe633cf92';
 
 export { StorageError };
 export class AccessError extends Error { constructor(m) { super(m); this.name = 'AccessError'; } }

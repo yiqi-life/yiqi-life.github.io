@@ -1,9 +1,9 @@
 // 示範資料：日期都相對於「今天」產生，所以任何時候打開都有今天與近期的內容。
 // 人物皆為虛構。
-import { addDays, addMonthStr, monthOf, weekday } from '../lib/dates.js?v=f2d8d1de26';
-import { convertToBase } from '../lib/money.js?v=f2d8d1de26';
-import { equalSplit } from './finance.js?v=f2d8d1de26';
-import { defaultCategories, emptyState, personalSpace } from './model.js?v=f2d8d1de26';
+import { addDays, addMonthStr, monthOf, weekday } from '../lib/dates.js?v=fbe633cf92';
+import { convertToBase } from '../lib/money.js?v=fbe633cf92';
+import { equalSplit } from './finance.js?v=fbe633cf92';
+import { defaultCategories, emptyState, personalSpace } from './model.js?v=fbe633cf92';
 
 export function buildSeed({ today, now }) {
   const s = emptyState();

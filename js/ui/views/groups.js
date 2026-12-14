@@ -1,10 +1,10 @@
-import { html } from '../../lib/html.js?v=f2d8d1de26';
-import { fmtDateTime } from '../../lib/dates.js?v=f2d8d1de26';
-import { PURPOSES, CATEGORY_KIND_LABEL, colorValue } from '../../data/model.js?v=f2d8d1de26';
-import { icon } from '../icons.js?v=f2d8d1de26';
-import { avatar, badge, empty, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=f2d8d1de26';
-import { pageHead } from './shared.js?v=f2d8d1de26';
-import { openGroupForm } from '../forms.js?v=f2d8d1de26';
+import { html } from '../../lib/html.js?v=fbe633cf92';
+import { fmtDateTime } from '../../lib/dates.js?v=fbe633cf92';
+import { PURPOSES, CATEGORY_KIND_LABEL, colorValue } from '../../data/model.js?v=fbe633cf92';
+import { icon } from '../icons.js?v=fbe633cf92';
+import { avatar, badge, empty, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=fbe633cf92';
+import { pageHead } from './shared.js?v=fbe633cf92';
+import { openGroupForm } from '../forms.js?v=fbe633cf92';
 
 export const title = '群組';
 
@@ -13,7 +13,7 @@ export function render(ctx) {
   const spaces = repo.listSpaces();
   ui.groupId = spaces.some((s) => s.id === ui.groupId) ? ui.groupId : ctx.space.id;
   const sel = repo.getSpace(ui.groupId);
-  return html`${pageHead('群組', '每個群組的行程、帳目、待辦與資料彼此獨立。', html`
+  return html`${pageHead('群組', '每個群組的資料分開管理', html`
       <button type="button" class="btn btn-secondary" data-action="join-group">${ctx.cloud ? '用邀請連結加入' : '用邀請碼加入'}</button>
       <button type="button" class="btn btn-primary" data-action="new-group">${icon('plus', { size: 18 })} 建立群組</button>`)}
     <div class="groups-layout">

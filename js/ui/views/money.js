@@ -1,9 +1,9 @@
-import { html, raw } from '../../lib/html.js?v=f2d8d1de26';
-import { addMonthStr, fmtMonth, fmtDateTime, monthOf } from '../../lib/dates.js?v=f2d8d1de26';
-import { formatMoney, toInputString } from '../../lib/money.js?v=f2d8d1de26';
-import { icon } from '../icons.js?v=f2d8d1de26';
-import { empty, select, progress, person, avatar, openDialog, field, confirmDialog, attempt, toast, textarea } from '../core.js?v=f2d8d1de26';
-import { pageHead, monthNav, txRow, groupByDate, dateHeading } from './shared.js?v=f2d8d1de26';
+import { html, raw } from '../../lib/html.js?v=fbe633cf92';
+import { addMonthStr, fmtMonth, fmtDateTime, monthOf } from '../../lib/dates.js?v=fbe633cf92';
+import { formatMoney, toInputString } from '../../lib/money.js?v=fbe633cf92';
+import { icon } from '../icons.js?v=fbe633cf92';
+import { empty, select, progress, person, avatar, openDialog, field, confirmDialog, attempt, toast, textarea } from '../core.js?v=fbe633cf92';
+import { pageHead, monthNav, txRow, groupByDate, dateHeading } from './shared.js?v=fbe633cf92';
 
 export const title = '記帳';
 const TABS = [['list', '帳目'], ['settle', '分攤結算'], ['budget', '預算'], ['review', '月度回顧']];
@@ -15,7 +15,7 @@ export function render(ctx) {
   const tab = ui.money.tab;
   const personal = space.kind === 'personal';
   const body = tab === 'settle' ? settleTab(ctx) : tab === 'budget' ? budgetTab(ctx) : tab === 'review' ? reviewTab(ctx) : listTab(ctx);
-  return html`${pageHead('記帳', html`${space.icon} ${space.name}・金額以新台幣（NT$）為主`, space.archived ? '' : html`
+  return html`${pageHead('記帳', html`${space.icon} ${space.name}`, space.archived ? '' : html`
       <button type="button" class="btn btn-secondary" data-action="new-tx" data-type="income">${icon('plus', { size: 18 })} 收入</button>
       <button type="button" class="btn btn-primary" data-action="new-tx">${icon('plus', { size: 18 })} 支出</button>`)}
     <div class="tabs" role="tablist" aria-label="記帳功能">${TABS.filter(([k]) => !(personal && k === 'settle')).map(([k, l]) => html`
@@ -86,7 +86,7 @@ function settleTab(ctx) {
   const history = repo.listSettlements(gid);
   const memberSet = new Set(repo.memberIds(gid));
   return html`
-    <p class="notice">${icon('info', { size: 16 })} 「標記已結清」只是記錄你們已經在 App 外付款（現金、轉帳等）。<strong>這個 App 不會發起轉帳、扣款或任何付款。</strong>外幣帳目以輸入的匯率換算成新台幣後結算。</p>
+    <p class="notice">${icon('info', { size: 16 })} App <strong>不會</strong>轉帳或扣款。在 App 外付完錢（現金、轉帳）後，按「標記已結清」記下來就好。</p>
     <div class="stack">
       <section class="card" aria-labelledby="sg-h">
         <div class="card-head"><h2 id="sg-h">建議結算方式</h2></div>
@@ -127,7 +127,7 @@ function openSettle(ctx, { from, to, amount }) {
     body: html`<p class="settle-who big">${person(repo.getUser(from))}<span class="arrow">付給</span>${person(repo.getUser(to))}</p>
       <div class="form-grid">${field({ label: '金額（新台幣）', name: 'amount', value: toInputString(amount), required: true, prefix: 'NT$', attrs: 'inputmode="numeric"', hint: `建議金額 ${formatMoney(amount)}；可只結清部分` })}
       ${field({ label: '備註（選填）', name: 'note', placeholder: '例如：已用 LINE Pay 轉帳', attrs: 'maxlength="100"' })}</div>
-      <p class="notice small">${icon('info', { size: 14 })} 這只是記錄，App 不會實際轉帳或扣款。標記後雙方會收到站內通知，之後仍可取消。</p>`,
+      <p class="notice small">${icon('info', { size: 14 })} 只是記錄，不會真的轉帳。之後可以取消。</p>`,
     onSubmit: (fd) => {
       repo.createSettlement(space.id, { fromUserId: from, toUserId: to, amount: fd.get('amount'), note: fd.get('note') });
       toast('已記錄結清，並在站內通知相關成員');

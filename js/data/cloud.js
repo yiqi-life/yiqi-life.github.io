@@ -6,9 +6,9 @@
 // 3. 雲端拒絕（例如權限不足）時，顯示原因並重新從雲端載入，畫面回到雲端的真實狀態。
 // 4. 斷線時保留佇列，恢復連線後自動重送；有未送出的變更時，關閉分頁會提醒。
 
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=f2d8d1de26';
-import { fromRows, diffToOps } from './cloud-map.js?v=f2d8d1de26';
-import { StorageError } from './store.js?v=f2d8d1de26';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js?v=fbe633cf92';
+import { fromRows, diffToOps } from './cloud-map.js?v=fbe633cf92';
+import { StorageError } from './store.js?v=fbe633cf92';
 
 // 雲端回傳的錯誤（訊息已翻成中文，可以直接顯示給使用者）
 export class CloudError extends Error {

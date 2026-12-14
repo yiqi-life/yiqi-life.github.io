@@ -699,3 +699,35 @@ h1, h2, h3 { font-weight: 700; letter-spacing: .02em; }
 @media (pointer: coarse) {
   input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px; }
 }
+/* 表單的「更多選項」：不常用的欄位收起來 */
+.more-opts { border-top: 1px solid var(--line); padding-top: 4px; }
+.more-opts > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-weight: 600; color: var(--accent-text); }
+.more-opts > summary::-webkit-details-marker { display: none; }
+.more-opts > summary .more-sum { color: var(--muted); font-weight: 400; font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-opts > summary svg { margin-left: auto; transition: transform .15s; flex: none; }
+.more-opts[open] > summary svg { transform: rotate(180deg); }
+.more-opts[open] > summary .more-sum { display: none; }
+.more-opts > .form-grid { padding-top: 8px; }
+.all-day-row { align-self: end; min-height: var(--tap); display: flex; align-items: center; }
+/* 全體平均分攤時不用逐一列出成員，下方會直接顯示「N 人分攤，每人 NT$…」 */
+.tx-form[data-method="equal"] .split-members { display: none; }
+/* 簡化後的總覽 */
+.hero.hero-slim { display: block; padding: 16px 18px; margin-bottom: 14px; border-radius: 20px; }
+.hero.hero-slim::after { display: none; }
+.hero.hero-slim .page-title { font-size: 22px; }
+.hero.hero-slim .hero-meta { margin: 2px 0 0; }
+.big-num { font-size: 28px; font-weight: 750; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+.budget-mini { margin: 6px 0 0; }
+.danger-text { color: var(--danger); }
+.settle-box { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.settle-box .card-head { margin-bottom: 4px; }
+.settle-box .sub-head { margin: 0; }
+.settle-me { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.settle-me li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.ov-activity { margin-top: 14px; }
+.ov-activity > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 650; min-height: 32px; }
+.ov-activity > summary::-webkit-details-marker { display: none; }
+.ov-activity > summary svg { margin-left: auto; transition: transform .15s; }
+.ov-activity[open] > summary svg { transform: rotate(180deg); }
+.ov-activity .activity { margin-top: 8px; }
+.settle-box .link-btn { white-space: nowrap; }

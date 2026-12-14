@@ -1,9 +1,9 @@
-import { html, raw } from '../../lib/html.js?v=f2d8d1de26';
-import { CURRENCIES } from '../../lib/money.js?v=f2d8d1de26';
-import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=f2d8d1de26';
-import { icon } from '../icons.js?v=f2d8d1de26';
-import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=f2d8d1de26';
-import { pageHead } from './shared.js?v=f2d8d1de26';
+import { html, raw } from '../../lib/html.js?v=fbe633cf92';
+import { CURRENCIES } from '../../lib/money.js?v=fbe633cf92';
+import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=fbe633cf92';
+import { icon } from '../icons.js?v=fbe633cf92';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=fbe633cf92';
+import { pageHead } from './shared.js?v=fbe633cf92';
 
 const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 async function qrSvg(text) {
@@ -69,7 +69,7 @@ export function render(ctx) {
         <h2 id="s-acc">帳號與登入狀態</h2>
         <div class="profile-row">${avatar(me, { size: 48 })}<div><strong>${me.name}</strong><p class="muted small">${cloud ? '雲端同步帳號（免密碼）' : demo ? '示範帳號（未登入）' : '本機帳號（未登入）'}</p></div>
           <button type="button" class="btn btn-secondary btn-sm" data-action="edit-profile">${icon('edit', { size: 16 })} 編輯個人資料</button></div>
-        ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>你的帳號沒有 Email 或密碼，是<strong>記在這個瀏覽器裡</strong>的。如果清除瀏覽器資料、使用無痕模式或按下「登出」，就<strong>無法再回到這個帳號</strong>（你在群組裡新增的內容仍會保留給其他成員）。要在手機或其他電腦用同一個帳號，請按下面的「在其他裝置登入」。</span></p>
+        ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>你的帳號沒有密碼，是<strong>記在這個瀏覽器裡</strong>的。清除瀏覽器資料或按「登出」後就<strong>回不來了</strong>。換手機或加到主畫面前，請先按下面的「在其他裝置登入」。</span></p>
           <div class="btn-pair"><button type="button" class="btn btn-primary btn-sm" data-action="device-link">${icon('link', { size: 16 })} 在其他裝置登入</button>
             <button type="button" class="btn btn-ghost btn-sm" data-action="paste-login">我有登入連結（換成我原本的帳號）</button></div>`
           : html`<p class="notice">${icon('info', { size: 16 })} <span>目前<strong>沒有連接任何雲端帳號或伺服器</strong>：沒有真正的登入、密碼或跨裝置同步。所有資料只存在這個瀏覽器的 localStorage。</span></p>`}

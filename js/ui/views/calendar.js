@@ -1,11 +1,11 @@
-import { html, raw } from '../../lib/html.js?v=f2d8d1de26';
+import { html, raw } from '../../lib/html.js?v=fbe633cf92';
 import {
-  addDays, addMonthStr, fmtDate, fmtMonth, monthOf, monthStart, startOfWeek, WEEKDAYS, parseDate, fmtShort, TZ_LABEL, weekday,
-} from '../../lib/dates.js?v=f2d8d1de26';
-import { icon } from '../icons.js?v=f2d8d1de26';
-import { empty, select } from '../core.js?v=f2d8d1de26';
-import { pageHead, eventRow, groupByDate, dateHeading } from './shared.js?v=f2d8d1de26';
-import { openEventForm } from '../forms.js?v=f2d8d1de26';
+  addDays, addMonthStr, fmtDate, fmtMonth, monthOf, monthStart, startOfWeek, WEEKDAYS, parseDate, fmtShort, weekday,
+} from '../../lib/dates.js?v=fbe633cf92';
+import { icon } from '../icons.js?v=fbe633cf92';
+import { empty, select } from '../core.js?v=fbe633cf92';
+import { pageHead, eventRow, groupByDate, dateHeading } from './shared.js?v=fbe633cf92';
+import { openEventForm } from '../forms.js?v=fbe633cf92';
 
 export const title = '行事曆';
 
@@ -65,7 +65,7 @@ export function render(ctx) {
   else if (c.view === 'week') body = weekView(ctx, c, ws);
   else body = listView(ctx, c);
 
-  return html`${pageHead('行事曆', html`${space.icon} ${space.name}・${TZ_LABEL}`, space.archived ? '' : html`<button type="button" class="btn btn-primary" data-action="new-event" data-date="${c.view === 'month' ? c.selected : ''}">${icon('plus', { size: 18 })} 新增行程</button>`)}
+  return html`${pageHead('行事曆', html`${space.icon} ${space.name}`, space.archived ? '' : html`<button type="button" class="btn btn-primary" data-action="new-event" data-date="${c.view === 'month' ? c.selected : ''}">${icon('plus', { size: 18 })} 新增行程</button>`)}
     ${toolbar}${body}`;
 }
 
