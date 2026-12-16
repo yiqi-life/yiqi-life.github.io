@@ -5,6 +5,9 @@ import { icon } from '../icons.js?v=fbe633cf92';
 import { empty, select, progress, person, avatar, openDialog, field, confirmDialog, attempt, toast, textarea } from '../core.js?v=fbe633cf92';
 import { pageHead, monthNav, txRow, groupByDate, dateHeading } from './shared.js?v=fbe633cf92';
 
+// 小卡片上的金額：依字數自動縮小字級，窄螢幕（手機）上也不會被切成兩行
+const tileValue = (text) => html`<dd style="--len:${[...String(text)].length}">${text}</dd>`;
+
 export const title = '記帳';
 const TABS = [['list', '帳目'], ['settle', '分攤結算'], ['budget', '預算'], ['review', '月度回顧']];
 
@@ -41,9 +44,9 @@ function listTab(ctx) {
   return html`
     <div class="bar-row">${monthNav(month, 'money-month')}</div>
     <dl class="tiles tiles-3">
-      <div class="tile"><dt>本月支出</dt><dd>${formatMoney(expense)}</dd></div>
-      <div class="tile"><dt>本月收入</dt><dd>${formatMoney(income)}</dd></div>
-      <div class="tile"><dt>淨額</dt><dd>${formatMoney(income - expense, 'TWD', { sign: true })}</dd></div>
+      <div class="tile"><dt>本月支出</dt>${tileValue(formatMoney(expense))}</div>
+      <div class="tile"><dt>本月收入</dt>${tileValue(formatMoney(income))}</div>
+      <div class="tile"><dt>淨額</dt>${tileValue(formatMoney(income - expense, 'TWD', { sign: true }))}</div>
     </dl>
     <div class="two-col">
       <section class="card" aria-labelledby="tx-h">
@@ -227,10 +230,10 @@ function reviewTab(ctx) {
   return html`${head}
     <section class="card review-summary" aria-labelledby="rv-h"><h2 id="rv-h">本月摘要</h2><p>${summaryText}</p>
       <dl class="tiles tiles-4">
-        <div class="tile"><dt>支出</dt><dd>${formatMoney(s.expense)}</dd></div>
-        <div class="tile"><dt>收入</dt><dd>${formatMoney(s.income)}</dd></div>
-        <div class="tile"><dt>淨額</dt><dd>${formatMoney(s.net, 'TWD', { sign: true })}</dd></div>
-        <div class="tile"><dt>${personal ? '預算使用' : '群組未結清'}</dt><dd>${personal ? (r.total.level === 'none' ? '未設定' : `${Math.round(r.total.ratio * 100)}%`) : formatMoney(r.unsettled)}</dd></div>
+        <div class="tile"><dt>支出</dt>${tileValue(formatMoney(s.expense))}</div>
+        <div class="tile"><dt>收入</dt>${tileValue(formatMoney(s.income))}</div>
+        <div class="tile"><dt>淨額</dt>${tileValue(formatMoney(s.net, 'TWD', { sign: true }))}</div>
+        <div class="tile"><dt>${personal ? '預算使用' : '群組未結清'}</dt>${tileValue(personal ? (r.total.level === 'none' ? '未設定' : `${Math.round(r.total.ratio * 100)}%`) : formatMoney(r.unsettled))}</div>
       </dl></section>
     <div class="two-col">
       <section class="card" aria-labelledby="rk-h"><h2 id="rk-h">支出分類排行</h2>

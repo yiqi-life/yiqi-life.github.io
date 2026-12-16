@@ -177,6 +177,8 @@ export function diffToOps(prev, next) {
   for (const x of [...bd.added, ...bd.changed.map(([, y]) => y)]) {
     ops.push({ type: 'upsert', table: 'budgets', row: { group_id: x.groupId, month: x.month, total: x.total, categories: x.categories || {}, updated_at: new Date().toISOString() }, onConflict: 'group_id,month' });
   }
+  // 移除某個月的預算（以前只刪在手機上，下次同步又會跑回來）
+  for (const x of bd.removed) ops.push({ type: 'delete', table: 'budgets', match: { group_id: x.groupId, month: x.month } });
 
   // 待辦：內容修改走一般更新；完成狀態走專用函式（負責人也能勾）
   const tk = changes(prev.tasks, next.tasks);

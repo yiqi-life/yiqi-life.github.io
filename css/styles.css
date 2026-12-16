@@ -233,10 +233,13 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 0 0 12px; }
 .tiles-4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
 @media (min-width: 700px) { .tiles-4 { grid-template-columns: repeat(4, minmax(0,1fr)); } }
-.tile { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; min-width: 0; }
+.tile { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; min-width: 0; container-type: inline-size; }
 .tiles-3 .tile, .review-summary .tile { background: var(--surface); border: 1px solid var(--line); }
 .tile dt { font-size: 12px; color: var(--muted); }
 .tile dd { margin: 2px 0 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* 金額依字數（--len）自動縮小，手機上不會從中間斷成兩行（例如「NT$8,79」「5」） */
+@supports (width: 1cqi) { .tile dd { white-space: nowrap; overflow-wrap: normal; font-size: min(18px, calc(100cqi / (var(--len, 8) * 0.66))); } }
+@media (max-width: 480px) { .tile { padding: 10px 8px; } }
 .progress { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--line); }
 .progress span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .progress-near span { background: repeating-linear-gradient(45deg, #c98a1c, #c98a1c 6px, #b87a10 6px, #b87a10 12px); }

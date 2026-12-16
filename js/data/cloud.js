@@ -32,13 +32,19 @@ export function getClient() {
   return clientPromise;
 }
 
+// 網路不通或雲端暫時故障，導致無法確認登入狀態（不是「已登出」）
+function offlineError(message = '目前無法連上雲端，變更會在恢復連線後自動送出') {
+  const e = new CloudError(message);
+  e.offline = true;
+  return e;
+}
+
 // 把資料庫錯誤轉成看得懂的中文
 export function cloudError(error) {
   if (!error) return new CloudError('雲端發生未知錯誤');
   const msg = error.message || String(error);
-  if (/Failed to fetch|NetworkError|fetch failed|Load failed|network/i.test(msg)) {
-    const e = new CloudError('目前無法連上雲端，變更會在恢復連線後自動送出'); e.offline = true; return e;
-  }
+  if (error.offline) return error;
+  if (/Failed to fetch|NetworkError|fetch failed|Load failed|network/i.test(msg)) return offlineError();
   if (/[一-鿿]/.test(msg)) return new CloudError(msg.replace(/^.*?ERROR:\s*/, ''));
   if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) return new CloudError('雲端拒絕了這個變更：你沒有這個操作的權限');
   if (error.code === '23514') return new CloudError('雲端拒絕了這個變更：資料不符合規則');
@@ -102,14 +108,26 @@ export async function redeemLoginLink(token) {
 }
 
 export async function signOutEverywhere() {
-  clearCachedState();
+  clearLocalCopies();
   const sb = await getClient();
   await sb.auth.signOut({ scope: 'local' });
 }
 
-// ───────── 這台裝置上的資料副本（讓 App 打開時可以馬上顯示） ─────────
-// 只存雲端讀回來的狀態、依帳號分開；換帳號或登出時刪除。打開 App 後仍會立刻向雲端重新讀取最新資料。
+// ───────── 這台裝置上的資料副本（讓 App 打開時可以馬上顯示、沒網路也能用） ─────────
+// 依帳號分開存放：畫面上的資料（含還沒送出的變更），以及等待送出的變更。換帳號或登出時刪除。
+// 打開 App 後會先送出等待中的變更，再向雲端讀取最新資料。
 const CACHE_PREFIX = 'yiqi-cloud-cache:';
+const PENDING_PREFIX = 'yiqi-cloud-pending:';
+/** 登出或登入失效時：刪掉這台裝置上的資料副本與尚未送出的變更 */
+export function clearLocalCopies() {
+  clearCachedState();
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(PENDING_PREFIX)) localStorage.removeItem(k);
+    }
+  } catch { /* 瀏覽器不允許儲存時略過 */ }
+}
 function sessionUserId() {
   try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null')?.user?.id || null; } catch { return null; }
 }
@@ -132,7 +150,9 @@ export function clearCachedState() {
 function saveCachedState(state) {
   if (!state?.session?.userId) return;
   clearCachedState();
-  try { localStorage.setItem(CACHE_PREFIX + state.session.userId, JSON.stringify(state)); } catch { /* 空間不足就不保留副本 */ }
+  // 還沒上傳的照片內容很大，不放進副本（等待送出的變更裡另有一份）
+  const slim = state.attachments?.some((a) => a.dataUrl) ? { ...state, attachments: state.attachments.map((a) => (a.dataUrl ? { ...a, dataUrl: null } : a)) } : state;
+  try { localStorage.setItem(CACHE_PREFIX + state.session.userId, JSON.stringify(slim)); } catch { /* 空間不足就不保留副本 */ }
 }
 
 // 讀取一個資料表的全部可見資料（超過 1000 筆時分頁）
@@ -150,8 +170,14 @@ async function selectAll(sb, table, columns = '*', order = null) {
 
 export async function fetchState() {
   const sb = await getClient();
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) return null;
+  const { data, error } = await sb.auth.getSession();
+  const session = data?.session;
+  if (!session) {
+    // 登入過期需要更新、但這時網路不通或雲端暫時故障：登入資料仍留在這台裝置上，這不是「已登出」。
+    // （只有雲端明確拒絕時，登入元件才會自己刪掉登入資料；在那之前絕不能當成登出，否則免密碼帳號就回不來了）
+    if (error && hasCloudSession()) throw offlineError('目前連不上雲端，暫時無法確認登入狀態。恢復連線後會自動同步');
+    return null;
+  }
   const me = session.user.id;
   const tables = {
     groups: '*', group_members: '*', profiles: '*', categories: '*',
@@ -183,10 +209,18 @@ function dataUrlToBlob(dataUrl) {
 }
 const safeName = (n) => String(n).replace(/[^\w.\-一-鿿]+/g, '_').slice(0, 80) || 'file';
 
+// 重送已經成功過的新增（例如 App 在送出後、記錄完成前被關掉）：雲端已有同一個 id，視為成功
+const isDuplicateId = (error) => error?.code === '23505' && /_pkey|\(id\)=/.test(`${error.message || ''} ${error.details || ''}`);
+const isDuplicateFile = (error) => String(error?.statusCode ?? error?.status ?? '') === '409' || /already exists|duplicate/i.test(error?.message || '');
+function checkInsert({ error }) { if (error && !isDuplicateId(error)) throw cloudError(error); return null; }
+
 async function runOp(sb, op) {
   switch (op.type) {
-    case 'rpc': return check(await sb.rpc(op.fn, op.args));
-    case 'insert': return check(await sb.from(op.table).insert(op.row));
+    case 'rpc': {
+      const res = await sb.rpc(op.fn, op.args);
+      return op.fn === 'create_group' ? checkInsert(res) : check(res);
+    }
+    case 'insert': return checkInsert(await sb.from(op.table).insert(op.row));
     case 'upsert': return check(await sb.from(op.table).upsert(op.row, { onConflict: op.onConflict, ignoreDuplicates: !!op.ignoreDuplicates }));
     case 'update': {
       const rows = check(await sb.from(op.table).update(op.row).match(op.match).select('*'));
@@ -199,9 +233,10 @@ async function runOp(sb, op) {
       let path = null;
       if (a.dataUrl) {
         path = `${a.groupId}/${a.id}/${safeName(a.name)}`;
-        check(await sb.storage.from('attachments').upload(path, dataUrlToBlob(a.dataUrl), { contentType: a.mime, upsert: false }));
+        const { error } = await sb.storage.from('attachments').upload(path, dataUrlToBlob(a.dataUrl), { contentType: a.mime, upsert: false });
+        if (error && !isDuplicateFile(error)) throw cloudError(error);
       }
-      return check(await sb.from('attachments').insert({ id: a.id, group_id: a.groupId, name: a.name, mime: a.mime, size: a.size, storage_path: path }));
+      return checkInsert(await sb.from('attachments').insert({ id: a.id, group_id: a.groupId, name: a.name, mime: a.mime, size: a.size, storage_path: path }));
     }
     case 'detach': {
       const a = op.attachment;
@@ -222,26 +257,56 @@ export async function attachmentUrl(path) {
 // stale：initial 是這台裝置上次存下的副本，畫面先顯示它，同步狀態顯示「同步中」直到從雲端讀回最新資料
 export function createCloudStore(initial, { stale = false } = {}) {
   let shadow = initial;                // 本機目前認定的狀態（包含尚未送出的變更）
-  let queue = [];                      // 等待送出的操作
   let running = false;
   let version = 0;                     // 每次本機變更 +1，用來判斷背景重新載入是否過時
-  let status = { state: stale ? 'syncing' : 'synced', pending: 0, error: null, at: new Date().toISOString() };
+  // 等待送出的操作。也存在這台裝置上：沒網路時新增的資料，關掉 App 後再打開仍會補送，不會不見
+  const pendingKey = initial?.session?.userId ? PENDING_PREFIX + initial.session.userId : null;
+  let queue = loadPending();
+  let status = { state: stale || queue.length ? 'syncing' : 'synced', pending: queue.length, error: null, at: new Date().toISOString() };
   if (!stale) saveCachedState(initial);
   const listeners = new Set();
   const handlers = { onRevert: null, onError: null };
   const setStatus = (s) => { status = { ...status, ...s, pending: queue.length }; listeners.forEach((f) => f(status)); };
   const clone = (x) => JSON.parse(JSON.stringify(x));
 
+  function loadPending() {
+    if (!pendingKey) return [];
+    try {
+      const p = JSON.parse(localStorage.getItem(pendingKey) || 'null');
+      return Array.isArray(p?.ops) ? p.ops : [];
+    } catch { return []; }
+  }
+  function persistPending() {
+    if (!pendingKey) return;
+    const write = (ops) => localStorage.setItem(pendingKey, JSON.stringify({ v: 1, at: new Date().toISOString(), ops }));
+    try {
+      if (!queue.length) { localStorage.removeItem(pendingKey); return; }
+      try { write(queue); } catch {
+        // 空間不足（多半是還沒上傳的照片太大）：照片以外的變更仍要保住
+        write(queue.map((op) => (op.type === 'attach' && op.attachment.dataUrl ? { ...op, attachment: { ...op.attachment, dataUrl: null } } : op)));
+      }
+    } catch {
+      // 連這樣都寫不進去：刪掉舊的紀錄，避免下次打開時重送過時的變更（App 開著時仍會照常送出）
+      try { localStorage.removeItem(pendingKey); } catch { /* 忽略 */ }
+    }
+  }
+
   async function pump() {
     if (running) return;
     running = true;
-    const sb = await getClient();
+    let sb;
+    try { sb = await getClient(); } catch (e) {
+      running = false;
+      setStatus({ state: 'offline', error: cloudError(e).message });
+      return;
+    }
     while (queue.length) {
       setStatus({ state: 'syncing' });
       const op = queue[0];
       try {
         await runOp(sb, op);
         queue.shift();
+        persistPending();
       } catch (e) {
         const err = e.offline ? e : cloudError(e);
         if (err.offline) {
@@ -251,6 +316,7 @@ export function createCloudStore(initial, { stale = false } = {}) {
         }
         // 雲端拒絕：丟棄這批變更，回到雲端的真實狀態
         queue = [];
+        persistPending();
         running = false;
         setStatus({ state: 'error', error: err.message });
         handlers.onError?.(err);
@@ -261,6 +327,8 @@ export function createCloudStore(initial, { stale = false } = {}) {
     running = false;
     setStatus({ state: 'synced', error: null, at: new Date().toISOString() });
   }
+  // 上次沒送出的變更：App 一打開就補送（沒網路時會顯示「離線」，恢復連線後自動重試）
+  if (queue.length) setTimeout(pump, 0);
 
   const api = {
     key: AUTH_KEY,
@@ -272,9 +340,15 @@ export function createCloudStore(initial, { stale = false } = {}) {
       const ops = diffToOps(shadow, next);
       shadow = clone(next);
       version++;
-      if (ops.length) { queue.push(...ops); setStatus({ state: 'syncing' }); pump(); }
+      if (ops.length) {
+        queue.push(...ops);
+        persistPending();
+        saveCachedState(shadow); // 下次打開時，畫面上也看得到這次的變更
+        setStatus({ state: 'syncing' });
+        pump();
+      }
     },
-    clear() { queue = []; shadow = null; },
+    clear() { queue = []; persistPending(); shadow = null; },
     bytes() { try { return JSON.stringify(shadow).length * 2; } catch { return 0; } },
     get status() { return status; },
     get hasPending() { return queue.length > 0; },

@@ -33,7 +33,17 @@ function pickStorage() {
     return new MemoryStorage();
   }
 }
+const OPEN_SPACE_KEY = 'yiqi-open-space';   // 加入群組後重新整理，要切換到的群組
+const FLASH_KEY = 'yiqi-flash';             // 重新整理後要顯示的訊息
+const LOGIN_OK_KEY = 'yiqi-login-ok';      // 用登入連結登入成功，重新整理後顯示提示
+const INVITE_KEY = 'yiqi-invite';           // 歡迎畫面上尚未使用的邀請連結
+const session = { // sessionStorage 在部分瀏覽器設定下會丟出錯誤
+  get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 忽略 */ } },
+  remove: (k) => { try { sessionStorage.removeItem(k); } catch { /* 忽略 */ } },
+};
 // 有雲端登入狀態時改用雲端資料；否則沿用本機（示範／本機帳號）
+const SIGNED_OUT_MSG = '這台裝置的登入已經失效。如果你在其他裝置還登入著，請在那台打開「設定 › 在其他裝置登入」，再把連結貼到這裡，就能回到原本的帳號。';
 let bootError = null;
 let staleBoot = false; // 先用這台裝置上次的資料副本顯示畫面，背景再從雲端讀取最新資料
 async function pickStore() {
@@ -47,8 +57,10 @@ async function pickStore() {
         new Promise((_, reject) => setTimeout(() => reject(new Error('連線雲端的時間太久了，可能是網路不穩')), 20000)),
       ]);
       if (state) return cloud.createCloudStore(state);
-      localStorage.removeItem(cloud.AUTH_KEY); // 登入狀態已失效
-      cloud.clearCachedState();
+      // 雲端明確表示登入已失效（網路不通不會走到這裡）
+      localStorage.removeItem(cloud.AUTH_KEY);
+      cloud.clearLocalCopies();
+      session.set(FLASH_KEY, SIGNED_OUT_MSG);
     } catch (e) {
       bootError = e;
       return createStore({ storage: new MemoryStorage() });
@@ -71,15 +83,6 @@ if (deviceToken) {
 const store = await pickStore();
 const repo = createRepo({ store, buildSeed });
 const isCloud = () => store.mode === 'cloud';
-const OPEN_SPACE_KEY = 'yiqi-open-space';   // 加入群組後重新整理，要切換到的群組
-const FLASH_KEY = 'yiqi-flash';             // 重新整理後要顯示的訊息
-const LOGIN_OK_KEY = 'yiqi-login-ok';      // 用登入連結登入成功，重新整理後顯示提示
-const INVITE_KEY = 'yiqi-invite';           // 歡迎畫面上尚未使用的邀請連結
-const session = { // sessionStorage 在部分瀏覽器設定下會丟出錯誤
-  get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
-  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 忽略 */ } },
-  remove: (k) => { try { sessionStorage.removeItem(k); } catch { /* 忽略 */ } },
-};
 
 const more = {
   title: '更多',
@@ -570,8 +573,10 @@ if (isCloud()) {
       const r = await store.refresh();
       if (r === 'busy') setTimeout(firstSync, 1000);
       else if (r === 'signed-out') {
+        // 只有雲端明確拒絕這台裝置的登入時才會走到這裡（網路不通時只會顯示「離線」）
         try { localStorage.removeItem(cloud.AUTH_KEY); } catch { /* 忽略 */ }
-        cloud.clearCachedState();
+        cloud.clearLocalCopies();
+        session.set(FLASH_KEY, SIGNED_OUT_MSG);
         location.reload();
       }
     };
@@ -595,7 +600,7 @@ if (deviceToken && isCloud() && repo.isReady()) {
   }, 300);
 }
 const flash = session.get(FLASH_KEY);
-if (flash) { session.remove(FLASH_KEY); setTimeout(() => toast(flash, { type: 'error', duration: 10000 }), 300); }
+if (flash) { session.remove(FLASH_KEY); setTimeout(() => toast(flash, { type: 'error', duration: 20000 }), 300); }
 if (session.get(LOGIN_OK_KEY) && repo.isReady()) { session.remove(LOGIN_OK_KEY); setTimeout(() => toast(`已登入「${repo.currentUser().name}」的帳號，資料都在這裡了`), 300); }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', scheduleRender);
 // 每次打開 App 都從「總覽」開始（邀請連結除外）。加到主畫面時存下的頁面（例如設定頁）不影響；打開後在 App 裡切換頁面照常
@@ -618,9 +623,17 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
   if (hiddenAt && Date.now() - hiddenAt >= BACK_TO_OVERVIEW_MS) backToOverview();
   hiddenAt = null;
+  // 回到 App 時重畫一次：過了午夜後「今天」、問候語要跟著換；順便檢查提醒
+  if (!document.querySelector('dialog[open]')) scheduleRender();
+  checkReminders();
 });
 window.addEventListener('pageshow', (e) => { if (e.persisted) backToOverview(); }); // 從瀏覽器快取直接還原頁面時
 onRoute();
 setTimeout(checkReminders, 1500);
 setInterval(checkReminders, 30000);
+// 離線也能打開 App：把 App 本身（不含資料）存在手機上。只在正式網址（https）或本機測試時啟用
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  const registerSW = () => navigator.serviceWorker.register('./sw.js').catch(() => { /* 不支援或被封鎖時照常使用 */ });
+  if (document.readyState === 'complete') registerSW(); else window.addEventListener('load', registerSW);
+}
 window.__yiqi = { repo, ui }; // 方便在瀏覽器主控台除錯

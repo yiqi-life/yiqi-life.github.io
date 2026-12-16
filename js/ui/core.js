@@ -76,6 +76,9 @@ export function openDialog({
   const submitBtn = dlg.querySelector('[data-submit]');
   let busy = false;
   let closed = false;
+  // 表單填了東西還沒儲存：點到背景、按「取消」或 ✕ 時先確認，避免手機上不小心點到外面就全部不見
+  let dirty = false;
+  const guarded = !!onSubmit && !hideSubmit;
   let resolveDone;
   const done = new Promise((r) => { resolveDone = r; });
 
@@ -144,16 +147,33 @@ export function openDialog({
       if (submitBtn && !closed) { submitBtn.disabled = false; submitBtn.removeAttribute('aria-busy'); submitBtn.textContent = submitBtn.dataset.label; }
     }
   });
+  let asking = false;
+  async function requestClose() {
+    if (closed || asking) return;
+    if (guarded && dirty && !busy) {
+      asking = true;
+      const leave = await confirmDialog({
+        title: '還沒儲存，要離開嗎？', message: '剛才輸入的內容會不見。', confirmLabel: '不儲存，離開', cancelLabel: '繼續編輯', danger: true,
+      });
+      asking = false;
+      if (!leave) return;
+    }
+    api.close(null);
+  }
+  if (guarded) {
+    form.addEventListener('input', () => { dirty = true; });
+    form.addEventListener('change', () => { dirty = true; });
+  }
   dlg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-dlg]');
     if (b && dlg.contains(b)) {
       const name = b.dataset.dlg;
-      if (name === 'close') { api.close(null); return; }
+      if (name === 'close') { requestClose(); return; }
       if (actions[name]) { e.preventDefault(); actions[name](b, api, e); }
     }
-    if (e.target === dlg) api.close(null); // 點背景關閉
+    if (e.target === dlg) requestClose(); // 點背景關閉
   });
-  dlg.addEventListener('cancel', (e) => { e.preventDefault(); api.close(null); });
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); requestClose(); });
   if (onInput) dlg.addEventListener('input', (e) => onInput(e, api));
   if (onChange) dlg.addEventListener('change', (e) => onChange(e, api));
   document.body.appendChild(dlg);
