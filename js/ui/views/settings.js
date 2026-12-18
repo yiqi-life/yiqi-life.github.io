@@ -1,8 +1,9 @@
 import { html, raw } from '../../lib/html.js?v=fbe633cf92';
 import { CURRENCIES } from '../../lib/money.js?v=fbe633cf92';
-import { REMINDERS, GROUP_COLORS } from '../../data/model.js?v=fbe633cf92';
+import { REMINDERS, GROUP_COLORS, PUSH_DAILY_TIMES } from '../../data/model.js?v=fbe633cf92';
+import * as push from '../../data/push.js?v=fbe633cf92';
 import { icon } from '../icons.js?v=fbe633cf92';
-import { avatar, select, confirmDialog, attempt, toast, openDialog, field } from '../core.js?v=fbe633cf92';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=fbe633cf92';
 import { pageHead } from './shared.js?v=fbe633cf92';
 
 const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
@@ -56,6 +57,45 @@ export const title = '設定';
 
 const notifSupported = () => typeof window !== 'undefined' && 'Notification' in window;
 
+// 手機通知（雲端模式）：依這台裝置的狀態顯示開啟按鈕、操作說明或各項提醒的開關
+function pushBlock(ctx) {
+  const s = push.pushStatus();
+  const pp = ctx.prefs.push;
+  if (!s.checked) {
+    push.refreshPushStatus().then((changed) => { if (changed) ctx.refresh(); }).catch(() => {});
+    return html`<p class="muted small">正在確認這台裝置的通知狀態…</p>`;
+  }
+  if (s.subscribed) {
+    const opt = (name, label, hint) => html`<div class="check-field"><input type="checkbox" id="pp-${name}" name="${name}" data-change="push-pref" ${pp[name] ? raw('checked') : ''}><label for="pp-${name}">${label}<span class="hint">${hint}</span></label></div>`;
+    return html`<p class="push-state on">${icon('check', { size: 16 })} 這台裝置已開啟通知</p>
+      <div class="push-opts">
+        ${opt('daily', '每晚提醒記帳', '今天已經記過帳就不會提醒')}
+        ${pp.daily ? html`<div class="form-grid">${select({ label: '記帳提醒時間', name: 'dailyTime', value: pp.dailyTime, attrs: 'data-change="push-time"', options: PUSH_DAILY_TIMES })}</div>` : ''}
+        ${opt('weekly', '週日晚上 8 點提醒安排下週', '會告訴你下週有幾個行程')}
+        ${opt('events', '行程提醒', '依每個行程設定的提醒時間，App 關著也會通知')}
+      </div>
+      <p class="muted small">這些選項套用到你所有開啟通知的裝置。家人的手機要各自開啟。</p>
+      <div class="btn-pair"><button type="button" class="btn btn-secondary btn-sm" data-action="push-test">${icon('bell', { size: 16 })} 傳送測試通知</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="push-off">關閉這台裝置的通知</button></div>`;
+  }
+  if (s.ios && !s.standalone) {
+    return html`<p class="notice">${icon('info', { size: 16 })} <span>iPhone 要從<strong>主畫面的 App</strong> 打開，才收得到通知（Safari 分頁裡沒辦法）。</span></p>
+      <ol class="steps"><li>按 Safari 下方的「分享」按鈕（方框加向上箭頭）。</li><li>選「加入主畫面」，再按「新增」。</li><li>從主畫面打開「一起生活」，到「設定」按「開啟通知」。</li></ol>
+      <p class="muted small">主畫面的 App 和 Safari 是分開的：加入前請先按上面的「在其他裝置登入」，把帳號帶過去。</p>`;
+  }
+  if (!s.supported) {
+    return html`<p class="notice">${icon('info', { size: 16 })} <span>這個瀏覽器收不到通知。${s.ios ? 'iPhone 需要更新到 iOS 16.4 以上。' : '請改用 Chrome、Edge、Firefox 或 Safari 的最新版。'}</span></p>`;
+  }
+  const intro = html`<p>開啟後，<strong>App 關著也會收到</strong>：</p>
+    <ul class="facts"><li>每晚提醒記帳（今天記過就不會吵你）</li><li>週日晚上提醒安排下週的行程</li><li>行程開始前的提醒</li></ul>`;
+  if (s.permission === 'denied') {
+    return html`${intro}<p class="notice warn-notice">${icon('alert', { size: 16 })} <span>這台裝置的通知被關掉了。${s.ios ? html`請到 iPhone 的<strong>「設定 › 通知 › 一起生活」</strong>打開「允許通知」` : html`請在瀏覽器網址列左邊的<strong>網站設定</strong>把「通知」改成允許`}，再回來按「開啟通知」。</span></p>
+      <button type="button" class="btn btn-primary" data-action="push-on">${icon('bell', { size: 16 })} 開啟通知</button>`;
+  }
+  return html`${intro}<button type="button" class="btn btn-primary" data-action="push-on">${icon('bell', { size: 16 })} 開啟通知</button>
+    <p class="muted small">按下後手機會詢問是否允許通知，請選「允許」。每台裝置要各自開啟一次。</p>`;
+}
+
 export function render(ctx) {
   const { repo, prefs, me } = ctx;
   const demo = repo.mode() === 'demo';
@@ -92,16 +132,19 @@ export function render(ctx) {
       <section class="card" aria-labelledby="s-rem">
         <h2 id="s-rem">提醒與通知</h2>
         <div class="form-grid">${select({ label: '新行程預設提醒', name: 'defaultReminder', value: prefs.defaultReminder ?? '', attrs: 'data-change="pref" data-type="reminder"', options: REMINDERS.map(([v, l]) => [v ?? '', l]) })}</div>
-        <ul class="facts">
-          <li><strong>站內通知</strong>：行程、帳目、待辦有變動時，會在右上角鈴鐺記錄給相關成員。${cloud ? html`通知會同步到每位成員的帳號，但手機推播還在製作中，目前<strong>要打開 App 才看得到</strong>，也不會寄出 Email 或簡訊。` : html`這些通知只存在這台裝置，<strong>不會寄出 Email、簡訊或推播</strong>。`}</li>
-          <li><strong>行程提醒</strong>：只有在這個 App 開著時才會檢查並跳出站內提醒；關閉分頁後不會提醒。</li>
+        ${cloud ? html`<h3 class="sub-head">手機通知</h3>${pushBlock(ctx)}
+          <ul class="facts">
+            <li><strong>站內通知</strong>：家人新增或修改行程、帳目、待辦時，會記在右上角鈴鐺，要打開 App 才看得到（這類動態目前不會推播）。</li>
+          </ul>` : html`<ul class="facts">
+          <li><strong>站內通知</strong>：行程、帳目、待辦有變動時，會在右上角鈴鐺記錄給相關成員。這些通知只存在這台裝置，<strong>不會寄出 Email、簡訊或推播</strong>。</li>
+          <li><strong>行程提醒</strong>：只有在這個 App 開著時才會檢查並跳出站內提醒；關閉分頁後不會提醒。手機通知（App 關著也會提醒）需要使用雲端帳號。</li>
           <li><strong>瀏覽器通知權限</strong>：${permText}。App 不會自動詢問，只有你按下面的按鈕才會詢問。</li>
         </ul>
         <div class="btn-pair">
           ${perm === 'default' ? html`<button type="button" class="btn btn-secondary" data-action="ask-notify">允許瀏覽器通知</button>` : ''}
           ${perm === 'granted' ? html`<div class="check-field"><input type="checkbox" id="bn" data-change="browser-notify" ${prefs.browserNotify ? raw('checked') : ''}><label for="bn">App 開啟時，行程提醒也用瀏覽器通知顯示</label></div>
             <button type="button" class="btn btn-ghost btn-sm" data-action="test-notify">傳送測試通知</button>` : ''}
-        </div>
+        </div>`}
       </section>
 
       <section class="card" aria-labelledby="s-priv">
@@ -133,7 +176,8 @@ export function render(ctx) {
         <ul class="facts">
           ${cloud ? html`<li>你正在使用<strong>雲端同步版</strong>：資料存在雲端，群組成員之間會即時同步；離線時的變更會在恢復連線後自動送出（右上角會顯示同步狀態）。</li>
           <li>換手機或電腦：在「設定 › 在其他裝置登入」產生 10 分鐘有效、只能用一次的連結或 QR code。</li>
-          <li>還沒有：手機推播通知、刪除帳號。邀請是用連結，App 不會替你寄出 Email 或簡訊。</li>`
+          <li>手機通知：記帳提醒、下週安排與行程提醒（在「提醒與通知」開啟）。家人新增內容時的即時推播還沒有。</li>
+          <li>還沒有：刪除帳號。邀請是用連結，App 不會替你寄出 Email 或簡訊。</li>`
           : html`<li>「一起生活」目前是<strong>單機示範版</strong>：可完整操作，資料會在重新整理後保留，但只存在這個瀏覽器。</li>
           <li>沒有真正的登入、跨裝置同步、邀請寄送、Email／推播通知或雲端附件儲存。</li>`}
           <li>結算只做記錄，<strong>不會發起任何轉帳或扣款</strong>。外幣匯率需手動輸入。</li>
@@ -170,7 +214,30 @@ export const actions = {
     ctx.refresh();
   },
   'test-notify': () => {
-    try { new Notification('一起生活', { body: '這是測試通知。行程提醒只會在 App 開著時出現。' }); toast('已送出測試通知'); } catch { toast('無法顯示瀏覽器通知', { type: 'error' }); }
+    push.showLocalNotification('一起生活', { body: '這是測試通知。行程提醒只會在 App 開著時出現。' })
+      .then(() => toast('已送出測試通知'), () => toast('無法顯示瀏覽器通知', { type: 'error' }));
+  },
+  // 手機通知：一定要在點擊當下直接呼叫 enablePush（iPhone 只允許在按下按鈕的當下詢問權限）
+  'push-on': (el, ctx) => {
+    if (el.disabled) return;
+    const job = push.enablePush(ctx.me.id);
+    el.disabled = true;
+    el.textContent = '開啟中…';
+    job.then(() => toast('已開啟通知！可以按「傳送測試通知」試試看'))
+      .catch((e) => toast(e.permission === 'denied' ? '你沒有允許通知。之後想開啟，要到手機的「設定 › 通知」裡打開。' : errorMessage(e), { type: e.permission ? 'info' : 'error', duration: 9000 }))
+      .finally(() => ctx.refresh());
+  },
+  'push-off': async (el, ctx) => {
+    if (el.disabled) return;
+    el.disabled = true;
+    try { await push.disablePush(); toast('這台裝置不會再收到通知'); } catch (e) { toast(errorMessage(e), { type: 'error' }); }
+    ctx.refresh();
+  },
+  'push-test': async (el, ctx) => {
+    if (el.disabled) return;
+    el.disabled = true;
+    try { await push.sendTestPush(ctx.me.id); toast('已送出，幾秒內手機就會跳出通知'); } catch (e) { toast(errorMessage(e), { type: 'error', duration: 9000 }); }
+    el.disabled = false;
   },
   export: (el, ctx) => {
     const data = ctx.repo.exportMyData();
@@ -202,6 +269,7 @@ export const actions = {
       details: [pending ? '還有變更尚未送到雲端，登出後這些變更會遺失' : '不確定的話，請先按「取消」，用「在其他裝置登入」讓手機或另一台電腦也登入', '群組裡你新增的內容會保留，其他成員仍看得到', '之後可以重新建立帳號，再請管理員邀請你加入'],
     });
     if (!ok) return;
+    await push.forgetDevice(); // 登出後不要再收到這個帳號的提醒
     try { await ctx.cloud.signOutEverywhere(); } catch { /* 離線時也要能登出這台裝置 */ }
     try { localStorage.removeItem(ctx.cloud.AUTH_KEY); } catch { /* 忽略 */ }
     ctx.cloud.clearCachedState();
@@ -223,6 +291,13 @@ export const changes = {
     if (!attempt(() => ctx.repo.updatePrefs({ [el.name]: v }), '已儲存偏好').ok) ctx.refresh();
   },
   'browser-notify': (el, ctx) => attempt(() => ctx.repo.updatePrefs({ browserNotify: el.checked }), el.checked ? '已開啟瀏覽器提醒' : '已關閉瀏覽器提醒'),
+  'push-pref': (el, ctx) => {
+    const label = { daily: '記帳提醒', weekly: '週日提醒', events: '行程提醒' }[el.name];
+    if (!attempt(() => ctx.repo.updatePrefs({ push: { ...ctx.repo.getPrefs().push, [el.name]: el.checked } }), `已${el.checked ? '開啟' : '關閉'}${label}`).ok) ctx.refresh();
+  },
+  'push-time': (el, ctx) => {
+    if (!attempt(() => ctx.repo.updatePrefs({ push: { ...ctx.repo.getPrefs().push, dailyTime: el.value } }), '已更新記帳提醒時間').ok) ctx.refresh();
+  },
   mask: (el, ctx) => attempt(() => ctx.repo.updatePrefs({ maskSensitive: el.checked }), '已更新隱私設定'),
   simfail: (el, ctx) => { ctx.repo.store.simulateFailure = el.checked; toast(el.checked ? '已開啟「模擬儲存失敗」：接下來的儲存都會失敗' : '已關閉模擬儲存失敗', { type: 'info' }); ctx.refresh(); },
 };

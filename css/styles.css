@@ -399,6 +399,11 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .settings { display: grid; gap: 14px; max-width: 820px; }
 .settings .card + .card { margin-top: 0; }
 .settings h2 { margin-bottom: 12px; }
+/* 手機通知 */
+.push-state { display: flex; align-items: center; gap: 6px; font-weight: 650; margin: 0 0 8px; }
+.push-state.on { color: var(--ok); }
+.push-opts { display: grid; gap: 2px; margin-bottom: 6px; }
+.push-opts .form-grid { margin: 0 0 6px 30px; }
 .profile-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .profile-row > div { flex: 1; }
 .identity-list { display: grid; gap: 4px; }

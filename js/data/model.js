@@ -34,6 +34,10 @@ export const REMINDERS = [
 ];
 export const reminderLabel = (m) => (REMINDERS.find(([v]) => v === m) || [null, '不提醒'])[1];
 
+// 手機推播通知的偏好（存在 prefs.push，所有裝置共用；雲端 supabase/functions/push/logic.js 用同樣的預設值）
+export const DEFAULT_PUSH_PREFS = { daily: true, dailyTime: '21:00', weekly: true, events: true };
+export const PUSH_DAILY_TIMES = [['19:00', '晚上 7 點'], ['20:00', '晚上 8 點'], ['21:00', '晚上 9 點'], ['22:00', '晚上 10 點'], ['23:00', '晚上 11 點']];
+
 export const PRIORITY = {
   high: { label: '高', icon: '▲' },
   medium: { label: '中', icon: '■' },

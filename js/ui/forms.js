@@ -203,7 +203,7 @@ function eventBody(repo, gid, d, { editing, event }) {
       ${field({ label: '結束日期', name: 'endDate', type: 'date', value: d.endDate, required: true, hint: '跨日行程才需要改' })}
       ${field({ label: '地點', name: 'location', value: d.location, attrs: 'maxlength="100"' })}
       ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, required: true })}
-      ${select({ label: '提醒', name: 'reminderMinutes', value: d.reminderMinutes ?? '', options: REMINDERS.map(([v, l]) => [v ?? '', l]), hint: 'App 開著時才會提醒' })}
+      ${select({ label: '提醒', name: 'reminderMinutes', value: d.reminderMinutes ?? '', options: REMINDERS.map(([v, l]) => [v ?? '', l]), hint: repo.mode() === 'cloud' ? '開啟手機通知的人，App 關著也會收到提醒' : 'App 開著時才會提醒' })}
       ${select({ label: '重複', name: 'freq', value: d.freq, options: Object.entries(FREQ_LABEL) })}
       <div class="until-only">${field({ label: '重複到（選填）', name: 'until', type: 'date', value: d.until, hint: '留空表示一直重複' })}</div>
       <p class="field-error field-wide" data-error-for="recurrence"></p>
@@ -302,7 +302,7 @@ export function openEventDetail(ctx, occ) {
           ${ev.visibility === 'private' ? badge(html`${icon('lock', { size: 13 })} 只有我`) : ''}${ev.seriesId ? badge('重複行程中單獨修改的一次') : ''}</div>
       </div>
       ${ev.location ? html`<p class="detail-row">${icon('pin', { size: 18 })} ${ev.location}</p>` : ''}
-      <p class="detail-row">${icon('bell', { size: 18 })} ${reminderLabel(ev.reminderMinutes)}<span class="muted">（僅站內提醒）</span></p>
+      <p class="detail-row">${icon('bell', { size: 18 })} ${reminderLabel(ev.reminderMinutes)}${repo.mode() === 'cloud' ? '' : html`<span class="muted">（僅站內提醒）</span>`}</p>
       ${ev.note ? html`<p class="detail-note">${ev.note}</p>` : ''}
       ${ev.participants.length ? html`<section class="detail-sec"><h3>參與成員</h3><ul class="rsvp-list">${ev.participants.map((p) => html`
         <li>${person(repo.getUser(p.userId), p.userId === ev.createdBy ? '（建立者）' : '')}<span class="rsvp rsvp-${p.status}">${RSVP[p.status].icon} ${RSVP[p.status].label}</span></li>`)}</ul></section>` : ''}

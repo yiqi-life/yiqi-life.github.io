@@ -1,12 +1,12 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
 import { html, render as toHTML } from '../lib/html.js?v=fbe633cf92';
-import { fmtDateTime, monthOf } from '../lib/dates.js?v=fbe633cf92';
+import { fmtDateTime, monthOf, relativeDay } from '../lib/dates.js?v=fbe633cf92';
 import { createRepo } from '../data/repo.js?v=fbe633cf92';
 import { createStore, MemoryStorage } from '../data/store.js?v=fbe633cf92';
 import { buildSeed } from '../data/seed.js?v=fbe633cf92';
 import { colorValue, PURPOSES } from '../data/model.js?v=fbe633cf92';
 import { icon } from './icons.js?v=fbe633cf92';
-import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs } from './core.js?v=fbe633cf92';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs, hasUnsavedDialog } from './core.js?v=fbe633cf92';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
 } from './forms.js?v=fbe633cf92';
@@ -19,6 +19,7 @@ import * as vault from './views/vault.js?v=fbe633cf92';
 import * as groups from './views/groups.js?v=fbe633cf92';
 import * as settings from './views/settings.js?v=fbe633cf92';
 import * as cloud from '../data/cloud.js?v=fbe633cf92';
+import * as push from '../data/push.js?v=fbe633cf92';
 
 // ───────── 儲存（瀏覽器不允許時退回記憶體並警告） ─────────
 let storageWarning = '';
@@ -60,6 +61,7 @@ async function pickStore() {
       // 雲端明確表示登入已失效（網路不通不會走到這裡）
       localStorage.removeItem(cloud.AUTH_KEY);
       cloud.clearLocalCopies();
+      await Promise.race([push.forgetDevice(), new Promise((r) => setTimeout(r, 3000))]); // 不要再收到這個帳號的提醒
       session.set(FLASH_KEY, SIGNED_OUT_MSG);
     } catch (e) {
       bootError = e;
@@ -344,6 +346,14 @@ function onRoute() {
     else toast('請先開始使用（示範或本機帳號），再用邀請碼加入', { type: 'info' });
     return;
   }
+  if (parts[0] === 'add' || parts[0] === 'event') {
+    const link = parseNotifLink(location.href);
+    history.replaceState(null, '', '#/overview');
+    ui.route = 'overview';
+    renderNow();
+    setTimeout(() => openFromNotification(link), 0);
+    return;
+  }
   ui.route = VIEWS[parts[0]] ? parts[0] : 'overview';
   renderNow();
   window.scrollTo(0, 0);
@@ -419,11 +429,40 @@ function quickAdd(k, extra = {}) {
   else if (k === 'shop') openShoppingForm(ctx, { gid });
   else if (k === 'info') openInfoForm(ctx, { gid });
 }
+// ───────── 從手機通知打開 ─────────
+// 通知帶的網址：#/add/expense、#/add/event（直接打開新增表單）、#/event/<行程>（行程詳情）
+function parseNotifLink(url) {
+  if (!url) return null;
+  try {
+    const m = /^#\/?(add|event)\/([^/?#]+)/.exec(new URL(url, location.href).hash);
+    return m ? { type: m[1], arg: decodeURIComponent(m[2]) } : null;
+  } catch { return null; }
+}
+function openFromNotification(link) {
+  if (!link || !repo.isReady()) return;
+  if (hasUnsavedDialog()) return; // 表單填到一半：不蓋掉，只把 App 叫到前面
+  closeAllDialogs();
+  if (ui.route !== 'overview' || location.hash !== '#/overview') {
+    history.replaceState(null, '', '#/overview');
+    ui.route = 'overview';
+    renderNow();
+  }
+  if (link.type === 'add') {
+    if (link.arg === 'expense' || link.arg === 'event') quickAdd(link.arg);
+    return;
+  }
+  try {
+    const o = occFromKey(repo, link.arg);
+    if (o.event.groupId !== ui.spaceId) switchSpace(o.event.groupId, { silent: true });
+    openEventDetail(ctx, o);
+  } catch { toast('找不到這個行程，可能已經刪除了', { type: 'info' }); }
+}
+
 function openNotifications() {
   const list = repo.listNotifications();
   const unread = repo.unreadCount();
   const body = () => html`<p class="notice small">${icon('info', { size: 14 })} ${isCloud()
-    ? html`目前要<strong>打開 App 才看得到</strong>通知，還不會推播到手機。`
+    ? html`這裡記錄家人新增或修改的內容，要<strong>打開 App 才看得到</strong>。記帳與行程提醒可以在「設定 › 提醒與通知」開啟手機通知。`
     : html`站內通知只存在這台裝置的示範資料中，<strong>沒有寄出 Email、簡訊或推播</strong>。`}</p>
     ${list.length ? html`<ul class="notif-list">${list.map((n) => html`<li class="${n.read ? '' : 'unread'}">
       <span class="g-chip" style="--gc:${colorValue(n.group.color)}">${n.group.icon} ${n.group.name}</span>
@@ -545,12 +584,15 @@ document.addEventListener('submit', (e) => {
 function checkReminders() {
   let due = [];
   try { due = repo.collectDueReminders(); } catch { return; }
+  const today = repo.today();
   for (const d of due) {
     const ev = d.occurrence.event;
-    const when = ev.allDay ? '今天全天' : `${ev.startTime} 開始`;
+    const day = relativeDay(d.occurrence.date, today);
+    const when = ev.allDay ? `${day}全天` : `${day} ${ev.startTime} 開始`;
     toast(`提醒：「${ev.title}」${when}（${d.group.name}）`, { type: 'info', duration: 10000, actionLabel: '查看', onAction: () => { switchSpace(d.group.id, { silent: true }); openEventDetail(ctx, d.occurrence); } });
-    if (repo.getPrefs().browserNotify && 'Notification' in window && Notification.permission === 'granted') {
-      try { new Notification(`一起生活・${d.group.name}`, { body: `「${ev.title}」${when}`, tag: d.key }); } catch { /* 部分瀏覽器不允許在頁面中建立通知 */ }
+    // 這台裝置有開手機通知時，雲端會送出同一則提醒，這裡就不再跳系統通知
+    if (!push.pushStatus().subscribed && repo.getPrefs().browserNotify && 'Notification' in window && Notification.permission === 'granted') {
+      push.showLocalNotification(`一起生活・${d.group.name}`, { body: `「${ev.title}」${when}`, tag: d.key }).catch(() => { /* 部分瀏覽器不允許 */ });
     }
   }
 }
@@ -576,6 +618,7 @@ if (isCloud()) {
         // 只有雲端明確拒絕這台裝置的登入時才會走到這裡（網路不通時只會顯示「離線」）
         try { localStorage.removeItem(cloud.AUTH_KEY); } catch { /* 忽略 */ }
         cloud.clearLocalCopies();
+        await Promise.race([push.forgetDevice(), new Promise((r) => setTimeout(r, 3000))]); // 不要再收到這個帳號的提醒
         session.set(FLASH_KEY, SIGNED_OUT_MSG);
         location.reload();
       }
@@ -604,6 +647,7 @@ if (flash) { session.remove(FLASH_KEY); setTimeout(() => toast(flash, { type: 'e
 if (session.get(LOGIN_OK_KEY) && repo.isReady()) { session.remove(LOGIN_OK_KEY); setTimeout(() => toast(`已登入「${repo.currentUser().name}」的帳號，資料都在這裡了`), 300); }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', scheduleRender);
 // 每次打開 App 都從「總覽」開始（邀請連結除外）。加到主畫面時存下的頁面（例如設定頁）不影響；打開後在 App 裡切換頁面照常
+const startLink = parseNotifLink(location.href); // 點通知打開 App 時帶的畫面
 if (!/^#\/?join\//.test(location.hash)) history.replaceState(null, '', `${location.pathname}${location.search}#/overview`);
 // 歡迎畫面重新整理後，仍記得剛才打開的邀請連結
 if (!repo.isReady() && !/^#\/?join\//.test(location.hash)) {
@@ -626,11 +670,34 @@ document.addEventListener('visibilitychange', () => {
   // 回到 App 時重畫一次：過了午夜後「今天」、問候語要跟著換；順便檢查提醒
   if (!document.querySelector('dialog[open]')) scheduleRender();
   checkReminders();
+  // 使用者可能在系統設定裡開關了通知
+  if (isCloud()) push.refreshPushStatus().then((changed) => { if (changed && ui.route === 'settings') scheduleRender(); }).catch(() => {});
 });
 window.addEventListener('pageshow', (e) => { if (e.persisted) backToOverview(); }); // 從瀏覽器快取直接還原頁面時
 onRoute();
 setTimeout(checkReminders, 1500);
 setInterval(checkReminders, 30000);
+// ───────── 手機通知 ─────────
+if ('serviceWorker' in navigator) {
+  // App 開著（或在背景）時點了通知：Service Worker 會把 App 叫到前面並告訴我們要打開哪個畫面
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type !== 'yiqi-open') return;
+    hiddenAt = null; // 是點通知回來的，不要再自動回到總覽
+    const link = parseNotifLink(e.data.url);
+    setTimeout(() => openFromNotification(link), 300); // 等「回到 App」的畫面切換處理完再打開，才不會被關掉
+  });
+}
+// App 是點通知打開的：網址帶著要打開的畫面；有些手機打開時不帶網址，改用 Service Worker 記下的
+push.takePendingOpen().then((pending) => {
+  const link = startLink || parseNotifLink(pending);
+  if (link) setTimeout(() => openFromNotification(link), 300);
+  if (startLink) setTimeout(() => push.takePendingOpen(), 3000); // 網址已經帶著畫面：清掉較晚才記下的同一筆，免得下次打開又跳出來
+});
+// 把這台裝置的通知訂閱登記到目前的帳號（換過帳號時自動改過來）
+if (isCloud() && repo.isReady()) {
+  const uid = repo.currentUser().id;
+  setTimeout(() => push.syncPush(uid).catch(() => { /* 離線時下次再試 */ }).finally(() => { if (ui.route === 'settings') scheduleRender(); }), 2000);
+}
 // 離線也能打開 App：把 App 本身（不含資料）存在手機上。只在正式網址（https）或本機測試時啟用
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   const registerSW = () => navigator.serviceWorker.register('./sw.js').catch(() => { /* 不支援或被封鎖時照常使用 */ });

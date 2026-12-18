@@ -8,7 +8,7 @@ import { expandEvent, isOccurrence, FREQ_LABEL } from './recurrence.js?v=fbe633c
 import { buildSplits, budgetStatus, computeBalances, monthSummary, suggestTransfers, splitsInBase } from './finance.js?v=fbe633cf92';
 import {
   GROUP_COLORS, GROUP_ICONS, PURPOSES, RSVP, REMINDERS, PRIORITY, TASK_REPEAT, VISIBILITY, INFO_TYPES, LINK_TYPES,
-  defaultCategories, emptyState, inviteCode, personalSpace, uid, SCHEMA_VERSION,
+  defaultCategories, emptyState, inviteCode, personalSpace, uid, SCHEMA_VERSION, DEFAULT_PUSH_PREFS, PUSH_DAILY_TIMES,
 } from './model.js?v=fbe633cf92';
 import { StorageError } from './store.js?v=fbe633cf92';
 
@@ -228,6 +228,7 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
         weekStart: 0, defaultReminder: 30, defaultVisibility: 'group', currency: 'TWD',
         browserNotify: false, maskSensitive: true, lastSpaceId: null, firedReminders: [],
         ...saved,
+        push: { ...DEFAULT_PUSH_PREFS, ...(saved.push && typeof saved.push === 'object' ? saved.push : {}) },
         // 預設明亮配色；只有使用者在設定裡自己選過外觀，才採用他的選擇（舊資料裡順帶存下的「跟隨系統」不算）
         theme: saved.themeSet ? saved.theme : 'light',
       };
@@ -240,6 +241,12 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
       if ('currency' in patch && !CURRENCIES[patch.currency]) errors.currency = '幣別不正確';
       if ('defaultReminder' in patch && !REMINDERS.some(([v]) => v === patch.defaultReminder)) errors.defaultReminder = '提醒時間不正確';
       if ('defaultVisibility' in patch && !['group', 'private'].includes(patch.defaultVisibility)) errors.defaultVisibility = '可見範圍不正確';
+      if ('push' in patch) {
+        const pp = patch.push;
+        const okBool = (k) => !(k in pp) || typeof pp[k] === 'boolean';
+        if (!pp || typeof pp !== 'object' || Object.keys(pp).some((k) => !(k in DEFAULT_PUSH_PREFS)) || !['daily', 'weekly', 'events'].every(okBool)
+          || ('dailyTime' in pp && !PUSH_DAILY_TIMES.some(([t]) => t === pp.dailyTime))) errors.push = '通知設定不正確';
+      }
       fail(errors);
       return commit(() => { state.prefs[me()] = { ...p, ...patch, ...('theme' in patch ? { themeSet: true } : {}) }; });
     },

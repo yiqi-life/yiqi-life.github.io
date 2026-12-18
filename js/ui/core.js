@@ -44,6 +44,8 @@ export function attempt(fn, success) {
 const openDialogs = new Set();
 /** 換頁、換空間或換身分時關閉所有對話框，避免殘留其他空間的內容 */
 export function closeAllDialogs() { [...openDialogs].reverse().forEach((a) => a.close(null)); }
+/** 有沒有表單填到一半還沒儲存（例如點通知打開 App 時，不要蓋掉正在填的內容） */
+export const hasUnsavedDialog = () => [...openDialogs].some((a) => a.isDirty());
 /**
  * openDialog：建立 <dialog>，處理防重複送出、欄位錯誤、失敗重試。
  * onSubmit(formData, form, api) 回傳 false 可保持開啟；丟出 ValidationError 會標示欄位。
@@ -84,6 +86,7 @@ export function openDialog({
 
   const api = {
     el: dlg, form,
+    isDirty: () => guarded && dirty && !closed,
     setBody(content) {
       // 重畫表單時，維持「更多選項」原本展開的狀態
       const wasOpen = bodyEl.querySelector('details.more-opts')?.open;

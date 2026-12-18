@@ -6,6 +6,8 @@
 //   手機上存的首頁只在「安裝新版」時跟程式一起更新，確保首頁和程式一定是同一版（沒網路時才不會白畫面）
 // - assets/ 裡的程式與樣式：檔名含版本雜湊，內容不會變，直接用手機上存的
 // - 雲端資料（Supabase）與其他網站：完全不經過這裡，照常連線
+//
+// 另外負責手機推播通知：收到通知時顯示出來，點通知時打開 App 對應的畫面（新增記帳、行程…）
 const VERSION = '__VERSION__';
 const CACHE = `yiqi-app-${VERSION}`;
 const PRECACHE = __PRECACHE__;
@@ -70,3 +72,52 @@ async function fromCache(req) {
   if (res.ok && res.type === 'basic') cache.put(req, res.clone());
   return res;
 }
+
+// ───────── 推播通知 ─────────
+// 每一則推播都一定要顯示通知：iPhone 收到推播卻沒有顯示時，可能會停用這個 App 的通知
+const NOTIFY_CACHE = 'yiqi-notify';
+const PENDING_OPEN = new URL('__notify-open', SCOPE).href; // App 沒開著時，點了哪一則通知（打開後由 App 讀取）
+
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { d = { body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(d.title || '一起生活', {
+    body: d.body || '', tag: d.tag || undefined, data: { url: d.url || './#/overview' },
+    icon: new URL('icons/icon-192.png', SCOPE).href, lang: 'zh-Hant-TW',
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openFromNotification(event.notification.data?.url));
+});
+
+async function openFromNotification(path) {
+  const url = new URL(path || './#/overview', SCOPE);
+  if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return; // 只開這個 App 裡的畫面
+  const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const win = wins.find((c) => c.url.startsWith(SCOPE.href));
+  if (win) {
+    // App 已經開著（或在背景）：叫到前面，再請它打開對應畫面
+    try { await win.focus(); } catch { /* 部分瀏覽器不允許 */ }
+    win.postMessage({ type: 'yiqi-open', url: url.href });
+    return;
+  }
+  // App 沒開著：打開 App。同時記下要開的畫面（有些手機打開 App 時不會帶著網址），App 打開後會讀取
+  const saving = caches.open(NOTIFY_CACHE)
+    .then((c) => c.put(PENDING_OPEN, new Response(JSON.stringify({ url: url.href, at: Date.now() }))))
+    .catch(() => { /* 存不了也沒關係 */ });
+  try { await self.clients.openWindow(url.href); } finally { await saving; }
+}
+
+// 推播服務換了這台裝置的訂閱：先用同樣的設定重新訂閱，下次打開 App 時會自動登記到雲端
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const options = event.oldSubscription?.options;
+  if (!options?.applicationServerKey) return;
+  event.waitUntil(self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: options.applicationServerKey }).catch(() => {}));
+});
+
+// App 開啟通知前，確認目前的 Service Worker 會顯示推播（舊版本不會）
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'yiqi-ping') event.ports[0]?.postMessage({ type: 'yiqi-pong', push: true, version: VERSION });
+});
