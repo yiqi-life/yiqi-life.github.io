@@ -65,7 +65,7 @@ export function render(ctx) {
   else if (c.view === 'week') body = weekView(ctx, c, ws);
   else body = listView(ctx, c);
 
-  return html`${pageHead('行事曆', html`${space.icon} ${space.name}`, space.archived ? '' : html`<button type="button" class="btn btn-primary" data-action="new-event" data-date="${c.view === 'month' ? c.selected : ''}">${icon('plus', { size: 18 })} 新增行程</button>`)}
+  return html`${pageHead('行事曆', html`${space.icon} ${space.name}`, space.archived ? '' : html`<button type="button" class="btn btn-primary fab-dup" data-action="new-event" data-date="${c.view === 'month' ? c.selected : ''}">${icon('plus', { size: 18 })} 新增行程</button>`)}
     ${toolbar}${body}`;
 }
 
@@ -130,8 +130,7 @@ function listView(ctx, c) {
     const msg = { upcoming: ['未來 90 天沒有行程', '新增一個行程，讓大家知道接下來要做什麼。'], today: ['今天沒有行程', ''], past: ['過去 90 天沒有已結束的行程', ''], cancelled: ['沒有已取消的行程', ''] }[c.listMode];
     return empty({ icon: '🗓️', title: msg[0], text: msg[1] });
   }
-  return html`<div class="card list-card">${groupByDate(list).map(([d, os]) => html`<section>${dateHeading(d, today)}<ul class="ev-list">${os.map((o) => eventRow(ctx, o))}</ul></section>`)}
-    ${c.listMode === 'upcoming' ? html`<p class="muted small">顯示未來 90 天內的行程。</p>` : ''}</div>`;
+  return html`<div class="card list-card">${groupByDate(list).map(([d, os]) => html`<section>${dateHeading(d, today)}<ul class="ev-list">${os.map((o) => eventRow(ctx, o))}</ul></section>`)}</div>`;
 }
 
 export const actions = {

@@ -11,7 +11,7 @@ export const title = '重要資料';
 export function render(ctx) {
   const { repo, space, ui, today, prefs } = ctx;
   const cards = repo.listInfo(space.id);
-  return html`${pageHead('重要資料', html`${space.icon} ${space.name}`, space.archived ? '' : html`<button type="button" class="btn btn-primary" data-action="new-info">${icon('plus', { size: 18 })} 新增資料卡</button>`)}
+  return html`${pageHead('重要資料', html`${space.icon} ${space.name}`, space.archived ? '' : html`<button type="button" class="btn btn-primary fab-dup" data-action="new-info">${icon('plus', { size: 18 })} 新增資料卡</button>`)}
     <p class="notice">${icon('lock', { size: 16 })} 新資料卡預設只有你看得到。請<strong>不要</strong>存放密碼、身分證字號或信用卡號。</p>
     ${cards.length ? html`<ul class="info-grid">${cards.map((c) => {
       const t = INFO_TYPES[c.type];

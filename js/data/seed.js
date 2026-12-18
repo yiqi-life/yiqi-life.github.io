@@ -184,9 +184,9 @@ export function buildSeed({ today, now }) {
     id: id('act'), groupId: gid, actorId: actor, text, refType, refId, at: at(minsAgo), private: false, recipients, readBy: [],
   });
   act('g_family', 'u_mom', '陳美玲 新增了行程「媽媽回診」，並邀請你參加', ['u_an'], 90);
-  act('g_couple', 'u_yu', '張哲宇 新增了支出「約會晚餐」NT$1,680', ['u_an'], 300);
-  act('g_japan', 'u_wen', '黃筱雯 標記 黃筱雯 → 張哲宇 NT$5,000 已結清（僅為紀錄，App 未進行任何付款）', ['u_yu', 'u_an'], 60 * 24 * 2);
-  act('g_family', 'u_ching', '林予晴 新增了支出「早餐材料」NT$456', ['u_an', 'u_mom', 'u_dad'], 30);
+  act('g_couple', 'u_yu', '張哲宇 新增了支出「約會晚餐」$1,680', ['u_an'], 300);
+  act('g_japan', 'u_wen', '黃筱雯 標記 黃筱雯 → 張哲宇 $5,000 已結清（僅為紀錄，App 未進行任何付款）', ['u_yu', 'u_an'], 60 * 24 * 2);
+  act('g_family', 'u_ching', '林予晴 新增了支出「早餐材料」$456', ['u_an', 'u_mom', 'u_dad'], 30);
   s.activities.sort((a, b) => b.at.localeCompare(a.at));
 
   s.session = { userId: 'u_an', mode: 'demo' };

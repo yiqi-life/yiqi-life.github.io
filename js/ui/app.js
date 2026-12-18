@@ -263,6 +263,9 @@ function scheduleRender() { if (!pending) { pending = true; queueMicrotask(() =>
 function applyTheme(theme) {
   const root = document.documentElement;
   if (theme === 'light' || theme === 'dark') root.dataset.theme = theme; else delete root.dataset.theme;
+  // 手機最上方狀態列的顏色跟著深淺色
+  const dark = theme === 'dark' || (theme !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#121214' : '#fbf5ec');
 }
 
 function renderNow() {

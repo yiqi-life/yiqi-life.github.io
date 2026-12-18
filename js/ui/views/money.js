@@ -19,8 +19,8 @@ export function render(ctx) {
   const personal = space.kind === 'personal';
   const body = tab === 'settle' ? settleTab(ctx) : tab === 'budget' ? budgetTab(ctx) : tab === 'review' ? reviewTab(ctx) : listTab(ctx);
   return html`${pageHead('記帳', html`${space.icon} ${space.name}`, space.archived ? '' : html`
-      <button type="button" class="btn btn-secondary" data-action="new-tx" data-type="income">${icon('plus', { size: 18 })} 收入</button>
-      <button type="button" class="btn btn-primary" data-action="new-tx">${icon('plus', { size: 18 })} 支出</button>`)}
+      <button type="button" class="btn btn-secondary fab-dup" data-action="new-tx" data-type="income">${icon('plus', { size: 18 })} 收入</button>
+      <button type="button" class="btn btn-primary fab-dup" data-action="new-tx">${icon('plus', { size: 18 })} 支出</button>`)}
     <div class="tabs" role="tablist" aria-label="記帳功能">${TABS.filter(([k]) => !(personal && k === 'settle')).map(([k, l]) => html`
       <button type="button" role="tab" id="mt-${k}" aria-selected="${tab === k}" aria-controls="money-panel" class="tab ${tab === k ? 'on' : ''}" data-action="money-tab" data-tab="${k}">${l}</button>`)}</div>
     <div id="money-panel" role="tabpanel" aria-labelledby="mt-${tab}">${body}</div>`;
@@ -89,28 +89,21 @@ function settleTab(ctx) {
   const history = repo.listSettlements(gid);
   const memberSet = new Set(repo.memberIds(gid));
   return html`
-    <p class="notice">${icon('info', { size: 16 })} App <strong>不會</strong>轉帳或扣款。在 App 外付完錢（現金、轉帳）後，按「標記已結清」記下來就好。</p>
     <div class="stack">
       <section class="card" aria-labelledby="sg-h">
         <div class="card-head"><h2 id="sg-h">建議結算方式</h2></div>
         ${suggestions.length ? html`<ul class="settle-list">${suggestions.map((s) => html`<li>
           <span class="settle-who">${person(repo.getUser(s.fromUserId))}<span class="arrow">應付給</span>${person(repo.getUser(s.toUserId))}</span>
           <strong class="num">${formatMoney(s.amount)}</strong>
-          ${space.archived ? '' : html`<button type="button" class="btn btn-sm btn-secondary" data-action="settle" data-from="${s.fromUserId}" data-to="${s.toUserId}" data-amount="${s.amount}">標記已結清</button>`}</li>`)}</ul>
-          <p class="muted small">以最少筆數讓每個人都結清的建議；你也可以只結清部分金額。</p>`
+          ${space.archived ? '' : html`<button type="button" class="btn btn-sm btn-secondary" data-action="settle" data-from="${s.fromUserId}" data-to="${s.toUserId}" data-amount="${s.amount}">標記已結清</button>`}</li>`)}</ul>`
           : empty({ icon: '🤝', title: '大家都結清了', text: '目前沒有未結清的分攤金額。' })}
       </section>
       <section class="card" aria-labelledby="bl-h">
         <div class="card-head"><h2 id="bl-h">每位成員的狀況</h2></div>
-        <div class="table-wrap"><table class="data-table">
-          <caption class="sr-only">成員已支付、應分攤、已結清與未結清金額（新台幣）</caption>
-          <thead><tr><th scope="col">成員</th><th scope="col" class="num">已支付</th><th scope="col" class="num">應分攤</th><th scope="col" class="num">已結清<br><small>付出／收到</small></th><th scope="col" class="num">未結清</th></tr></thead>
-          <tbody>${balances.map((b) => html`<tr>
-            <th scope="row">${person(repo.getUser(b.userId), memberSet.has(b.userId) ? '' : '（已離開）')}</th>
-            <td class="num">${formatMoney(b.paid)}</td><td class="num">${formatMoney(b.share)}</td>
-            <td class="num">${formatMoney(b.settledSent)}／${formatMoney(b.settledReceived)}</td>
-            <td class="num"><span class="bal ${b.net > 0 ? 'pos' : b.net < 0 ? 'neg' : ''}">${b.net > 0 ? `應收 ${formatMoney(b.net)}` : b.net < 0 ? `應付 ${formatMoney(-b.net)}` : '✓ 已結清'}</span></td></tr>`)}</tbody>
-        </table></div>
+        <ul class="bal-list">${balances.map((b) => html`<li>
+          <span class="bal-who">${person(repo.getUser(b.userId), memberSet.has(b.userId) ? '' : '（已離開）')}
+            <small class="muted"><span>已付 ${formatMoney(b.paid)}</span><span>應分攤 ${formatMoney(b.share)}</span></small></span>
+          <span class="bal ${b.net > 0 ? 'pos' : b.net < 0 ? 'neg' : ''}">${b.net > 0 ? `應收 ${formatMoney(b.net)}` : b.net < 0 ? `應付 ${formatMoney(-b.net)}` : '✓ 已結清'}</span></li>`)}</ul>
       </section>
     </div>
     <section class="card" aria-labelledby="hs-h">
@@ -128,7 +121,7 @@ function openSettle(ctx, { from, to, amount }) {
   openDialog({
     title: '標記已結清', size: 'modal-sm', submitLabel: '確認標記',
     body: html`<p class="settle-who big">${person(repo.getUser(from))}<span class="arrow">付給</span>${person(repo.getUser(to))}</p>
-      <div class="form-grid">${field({ label: '金額（新台幣）', name: 'amount', value: toInputString(amount), required: true, prefix: 'NT$', attrs: 'inputmode="numeric"', hint: `建議金額 ${formatMoney(amount)}；可只結清部分` })}
+      <div class="form-grid">${field({ label: '金額（新台幣）', name: 'amount', value: toInputString(amount), required: true, prefix: '$', attrs: 'inputmode="numeric"', hint: `建議金額 ${formatMoney(amount)}；可只結清部分` })}
       ${field({ label: '備註（選填）', name: 'note', placeholder: '例如：已用 LINE Pay 轉帳', attrs: 'maxlength="100"' })}</div>
       <p class="notice small">${icon('info', { size: 14 })} 只是記錄，不會真的轉帳。之後可以取消。</p>`,
     onSubmit: (fd) => {
@@ -188,8 +181,8 @@ function openBudget(ctx) {
   const cats = repo.listCategories(space.id, 'expense');
   openDialog({
     title: `設定 ${fmtMonth(month)} 預算`, subtitle: '金額以新台幣計。分類預算為選填，合計不可超過總預算。',
-    body: html`<div class="form-grid">${field({ label: '每月總預算', name: 'total', value: b.total ? toInputString(b.total) : '', required: true, prefix: 'NT$', attrs: 'inputmode="numeric"', wide: true, hint: '填 0 可移除這個月的預算' })}
-      <fieldset class="field field-wide"><legend>分類預算（選填）</legend><div class="cat-budget-grid">${cats.map((c) => field({ label: `${c.icon} ${c.name}`, name: `cat_${c.id}`, value: b.categories[c.id] ? toInputString(b.categories[c.id]) : '', prefix: 'NT$', attrs: 'inputmode="numeric"' }))}</div>
+    body: html`<div class="form-grid">${field({ label: '每月總預算', name: 'total', value: b.total ? toInputString(b.total) : '', required: true, prefix: '$', attrs: 'inputmode="numeric"', wide: true, hint: '填 0 可移除這個月的預算' })}
+      <fieldset class="field field-wide"><legend>分類預算（選填）</legend><div class="cat-budget-grid">${cats.map((c) => field({ label: `${c.icon} ${c.name}`, name: `cat_${c.id}`, value: b.categories[c.id] ? toInputString(b.categories[c.id]) : '', prefix: '$', attrs: 'inputmode="numeric"' }))}</div>
       <p class="split-summary" data-live="bsum" aria-live="polite"></p></fieldset></div>`,
     onInput: (e, api) => {
       let sum = 0;
@@ -237,8 +230,7 @@ function reviewTab(ctx) {
       </dl></section>
     <div class="two-col">
       <section class="card" aria-labelledby="rk-h"><h2 id="rk-h">支出分類排行</h2>
-        ${s.byCategory.length ? catBars(ctx, s.byCategory, s.expense) : html`<p class="muted small">這個月沒有支出。</p>`}
-        <p class="muted small">長條長度以最高分類為基準；百分比為佔本月總支出的比例。</p></section>
+        ${s.byCategory.length ? catBars(ctx, s.byCategory, s.expense) : html`<p class="muted small">這個月沒有支出。</p>`}</section>
       ${personal ? html`<section class="card"><h2>預算狀況</h2>${r.total.level === 'none' ? html`<p class="muted">這個月沒有設定預算。</p>` : html`${progress(r.total.ratio, { label: '預算使用率', level: r.total.level })}<p>${formatMoney(r.total.spent)} ／ ${formatMoney(r.total.limit)}</p>`}</section>` : html`
       <section class="card" aria-labelledby="mb-h"><h2 id="mb-h">成員支出摘要</h2>
         <div class="table-wrap"><table class="data-table"><caption class="sr-only">本月各成員實際付款與應分攤金額</caption>

@@ -53,7 +53,7 @@ grant execute on function public.register_push_subscription(text, text, text, te
 -- App 只能透過上面的函式新增或修改訂閱（才會檢查網址）；自己的訂閱仍可讀取、刪除（關閉通知時用）
 revoke insert, update on table public.push_subscriptions from anon, authenticated;
 
--- 排程：每分鐘呼叫一次推播函式；每天清掉 30 天前的送出紀錄
+-- 排程：每分鐘呼叫一次推播函式；每天清掉 30 天前的送出紀錄與 7 天前的排程執行紀錄（每分鐘一筆，不清會一直累積）
 -- 呼叫用的密鑰存在 Vault（名稱 yiqi_push_cron_secret），和函式的 PUSH_CRON_SECRET 相同。建立方式：
 --   select vault.create_secret('<隨機字串>', 'yiqi_push_cron_secret', '推播排程呼叫 Edge Function 用');
 select cron.schedule('yiqi-push-tick', '* * * * *', $job$
@@ -69,4 +69,5 @@ select cron.schedule('yiqi-push-tick', '* * * * *', $job$
 $job$);
 select cron.schedule('yiqi-push-cleanup', '23 4 * * *', $job$
   delete from public.push_deliveries where sent_at < now() - interval '30 days';
+  delete from cron.job_run_details where end_time < now() - interval '7 days';
 $job$);

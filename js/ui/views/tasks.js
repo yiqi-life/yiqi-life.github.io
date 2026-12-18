@@ -11,8 +11,8 @@ export function render(ctx) {
   const { space, ui } = ctx;
   const tab = ui.tasks.tab;
   return html`${pageHead('待辦與採買', html`${space.icon} ${space.name}`, space.archived ? '' : (tab === 'tasks'
-    ? html`<button type="button" class="btn btn-primary" data-action="new-task">${icon('plus', { size: 18 })} 新增待辦</button>`
-    : html`<button type="button" class="btn btn-primary" data-action="new-shop">${icon('plus', { size: 18 })} 新增項目</button>`))}
+    ? html`<button type="button" class="btn btn-primary fab-dup" data-action="new-task">${icon('plus', { size: 18 })} 新增待辦</button>`
+    : html`<button type="button" class="btn btn-primary fab-dup" data-action="new-shop">${icon('plus', { size: 18 })} 新增項目</button>`))}
     <div class="tabs" role="tablist" aria-label="待辦與採買">
       <button type="button" role="tab" id="tt-tasks" aria-selected="${tab === 'tasks'}" aria-controls="tasks-panel" class="tab ${tab === 'tasks' ? 'on' : ''}" data-action="tasks-tab" data-tab="tasks">待辦與家務</button>
       <button type="button" role="tab" id="tt-shop" aria-selected="${tab === 'shop'}" aria-controls="tasks-panel" class="tab ${tab === 'shop' ? 'on' : ''}" data-action="tasks-tab" data-tab="shop">採買清單</button>
@@ -29,11 +29,13 @@ function taskTab(ctx) {
   if (ctx.flash && !list.some((t) => t.id === ctx.flash)) { try { just = repo.getTask(ctx.flash); } catch { just = null; } }
   const justSec = just ? html`<section class="task-sec"><h2 class="sec-title">剛完成</h2><ul class="task-list">${taskRow(ctx, just)}</ul></section>` : '';
   const personal = space.kind === 'personal';
-  const filters = html`<div class="filter-row filter-inline">
+  // 篩選平常收起來；有套用篩選時才展開
+  const active = (f.assigneeId ? 1 : 0) + (f.due !== 'all' ? 1 : 0) + (f.status !== 'open' ? 1 : 0);
+  const filters = html`<details class="filters filter-inline" ${active ? raw('open') : ''}><summary>${icon('filter', { size: 16 })} 篩選${active ? `（${active}）` : ''}</summary><div class="filter-row">
     ${personal ? '' : select({ label: '負責人', name: 'assigneeId', value: f.assigneeId, attrs: 'data-change="task-filter"', options: [['', '所有人'], [me.id, `我（${me.name}）`], ...members.filter((u) => u.id !== me.id).map((u) => [u.id, u.name]), ['none', '未指派']] })}
     ${select({ label: '到期', name: 'due', value: f.due, attrs: 'data-change="task-filter"', options: [['all', '全部'], ['overdue', '已逾期'], ['today', '今天到期'], ['week', '7 天內'], ['nodate', '沒有期限']] })}
     ${select({ label: '狀態', name: 'status', value: f.status, attrs: 'data-change="task-filter"', options: [['open', '未完成'], ['done', '已完成'], ['all', '全部']] })}
-  </div>`;
+  </div></details>`;
   if (!list.length && !just) {
     const filtered = f.assigneeId || f.due !== 'all' || f.status !== 'open';
     return html`${filters}<div class="card">${empty({ icon: f.status === 'done' ? '📋' : '🎉', title: filtered ? '沒有符合條件的待辦' : '目前沒有待辦', text: filtered ? '試著調整篩選條件。' : '新增家務或待辦，指派給成員並設定期限。' })}</div>`;

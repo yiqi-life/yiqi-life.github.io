@@ -13,21 +13,25 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #1b1613; --surface: #251f1a; --surface-2: #2f2721; --line: #3d332b; --line-strong: #54473c;
-    --text: #f5ece1; --text-2: #d8cabb; --muted: #b0a08f; --warm: #e8956c; --warm-soft: #3a261c;
-    --accent-soft: color-mix(in srgb, var(--accent) 26%, var(--surface));
-    --accent-text: color-mix(in srgb, var(--accent) 45%, white);
-    --danger: #ff8a80; --danger-soft: #3b1f1c; --warn: #f3c071; --warn-soft: #3a2d17; --ok: #9ed39a; --ok-soft: #1f2f1d;
-    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.18); color-scheme: dark;
+    /* 深色：中性深灰底、藍色重點、平面卡片（小圓角、不用陰影） */
+    --bg: #121214; --surface: #26262a; --surface-2: #3a3a40; --line: #3d3d44; --line-strong: #5c5c64;
+    --text: #ececee; --text-2: #c7c7cc; --muted: #a1a1a6; --warm: #e2a46a; --warm-soft: #3a3128;
+    --accent: #3478b8; --on-accent: #ffffff;
+    --accent-soft: color-mix(in srgb, var(--accent) 24%, var(--surface));
+    --accent-text: #6cb2ec;
+    --danger: #ff8a80; --danger-soft: #3b1f1c; --warn: #f3c071; --warn-soft: #3a2d17; --ok: #8fd18b; --ok-soft: #1f2f1d;
+    --radius: 12px; --radius-sm: 8px; --shadow: none; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #1b1613; --surface: #251f1a; --surface-2: #2f2721; --line: #3d332b; --line-strong: #54473c;
-  --text: #f5ece1; --text-2: #d8cabb; --muted: #b0a08f; --warm: #e8956c; --warm-soft: #3a261c;
-  --accent-soft: color-mix(in srgb, var(--accent) 26%, var(--surface));
-  --accent-text: color-mix(in srgb, var(--accent) 45%, white);
-  --danger: #ff8a80; --danger-soft: #3b1f1c; --warn: #f3c071; --warn-soft: #3a2d17; --ok: #9ed39a; --ok-soft: #1f2f1d;
-  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.18); color-scheme: dark;
+  /* 深色：中性深灰底、藍色重點、平面卡片（小圓角、不用陰影） */
+  --bg: #121214; --surface: #26262a; --surface-2: #3a3a40; --line: #3d3d44; --line-strong: #5c5c64;
+  --text: #ececee; --text-2: #c7c7cc; --muted: #a1a1a6; --warm: #e2a46a; --warm-soft: #3a3128;
+  --accent: #3478b8; --on-accent: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  --accent-text: #6cb2ec;
+  --danger: #ff8a80; --danger-soft: #3b1f1c; --warn: #f3c071; --warn-soft: #3a2d17; --ok: #8fd18b; --ok-soft: #1f2f1d;
+  --radius: 12px; --radius-sm: 8px; --shadow: none; color-scheme: dark;
 }
 
 /* ───────── 基礎 ───────── */
@@ -97,7 +101,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .count-badge { margin-left: auto; background: var(--danger); color: #fff; font-size: 12px; border-radius: 999px; padding: 0 7px; font-weight: 650; }
 .me-link { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; color: var(--text); text-decoration: none; }
 .me-link:hover { background: var(--surface-2); }
-.me-link span { display: flex; flex-direction: column; line-height: 1.3; }
+.me-link > span:not(.avatar) { display: flex; flex-direction: column; line-height: 1.3; } /* 不能套到頭像上，不然頭像裡的字會跑到左上角 */
 .me-link small { color: var(--muted); font-size: 12px; }
 
 /* ───────── 按鈕 ───────── */
@@ -739,3 +743,59 @@ h1, h2, h3 { font-weight: 700; letter-spacing: .02em; }
 .ov-activity[open] > summary svg { transform: rotate(180deg); }
 .ov-activity .activity { margin-top: 8px; }
 .settle-box .link-btn { white-space: nowrap; }
+/* ───────── 精簡版面：少框線、少標籤，細節點進去看 ───────── */
+/* 清單裡的期限：只有逾期、今天上色，其他用淡色字 */
+.due { color: var(--muted); }
+.due.danger { color: var(--danger); font-weight: 650; }
+.due.warn { color: var(--warn); font-weight: 650; }
+.task-meta { gap: 10px; font-size: 13px; }
+.task-main { gap: 2px; }
+.prio-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%; background: var(--danger); color: #fff; font-size: 12px; font-weight: 800; line-height: 1; vertical-align: 2px; }
+/* 行程列：不再一格一框，改成左邊色條 */
+.ev-list { gap: 2px; }
+.ev-row { border: none; border-left: 3px solid var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: transparent; padding: 8px 10px; }
+.ev-row.past { border-left-color: var(--line-strong); }
+.ev-row.cancelled { border-left: 3px dashed var(--line-strong); }
+.ev-time { width: 92px; }
+.ev-row.compact .ev-time { white-space: nowrap; }
+/* 卡片右上角的連結（結算、月度回顧…）不要斷成兩行 */
+.card-head .link, .card-head .link-btn { flex-direction: row; align-items: center; white-space: nowrap; }
+/* 手機：右下角已有＋按鈕，頁首不再重複放新增按鈕；頁首說明文字與問候卡的外框也拿掉 */
+@media (max-width: 899px) {
+  .fab-dup { display: none !important; }
+  .page-sub { display: none; }
+  .page-head { margin-bottom: 10px; }
+  .hero.hero-slim { background: none; border: none; box-shadow: none; padding: 2px 2px 0; margin-bottom: 12px; }
+  .space-btn.top .sb-text small { display: none; } /* 頂端只顯示空間名稱；成員數、身分點進去看 */
+}
+/* 分攤結算：成員狀況改成清單（不用擠成五欄的表格），數字之間留空 */
+.bal-list { display: grid; }
+.bal-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.bal-list li:last-child { border-bottom: none; }
+.bal-who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bal-who small { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; padding-left: 28px; }
+.bal-who small span { white-space: nowrap; }
+.bal-list .bal { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.settle-list .num { font-size: 17px; font-variant-numeric: tabular-nums; margin-right: auto; }
+/* 深色：中性深灰、平面（不用漸層與陰影），重要數字用藍色 */
+/* 深色一律用藍色當主色（蓋過各群組自選的主題色，含程式直接設定在元素上的顏色） */
+:root[data-theme="dark"], :root[data-theme="dark"] [style*="--accent"] { --accent: #3478b8 !important; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]), :root:not([data-theme="light"]) [style*="--accent"] { --accent: #3478b8 !important; } }
+:root[data-theme="dark"] body { background: var(--bg); }
+:root[data-theme="dark"] .hero { background: transparent; border-color: transparent; }
+:root[data-theme="dark"] .hero::after { display: none; }
+:root[data-theme="dark"] .bottom-nav { box-shadow: none; }
+:root[data-theme="dark"] .btn-primary { box-shadow: none; }
+:root[data-theme="dark"] .count-badge, :root[data-theme="dark"] .dot-badge { background: #cc3d35; color: #fff; } /* 通知數字：深色底上要看得清楚 */
+:root[data-theme="dark"] .big-num, :root[data-theme="dark"] .tile dd { color: var(--accent-text); }
+:root[data-theme="dark"] .tile, :root[data-theme="dark"] .tiles-3 .tile, :root[data-theme="dark"] .review-summary .tile { background: var(--surface-2); border: 1px solid var(--line-strong); } /* 重點數字的框和卡片底色分開 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body { background: var(--bg); }
+  :root:not([data-theme="light"]) .hero { background: transparent; border-color: transparent; }
+  :root:not([data-theme="light"]) .hero::after { display: none; }
+  :root:not([data-theme="light"]) .bottom-nav { box-shadow: none; }
+  :root:not([data-theme="light"]) .btn-primary { box-shadow: none; }
+  :root:not([data-theme="light"]) .count-badge, :root:not([data-theme="light"]) .dot-badge { background: #cc3d35; color: #fff; } /* 通知數字：深色底上要看得清楚 */
+  :root:not([data-theme="light"]) .big-num, :root:not([data-theme="light"]) .tile dd { color: var(--accent-text); }
+  :root:not([data-theme="light"]) .tile, :root:not([data-theme="light"]) .tiles-3 .tile, :root:not([data-theme="light"]) .review-summary .tile { background: var(--surface-2); border: 1px solid var(--line-strong); } /* 重點數字的框和卡片底色分開 */
+}

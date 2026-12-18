@@ -2,7 +2,7 @@ import { html } from '../../lib/html.js?v=fbe633cf92';
 import { fmtDate, fmtMonth, fmtShort, relativeDay, diffDays } from '../../lib/dates.js?v=fbe633cf92';
 import { formatMoney } from '../../lib/money.js?v=fbe633cf92';
 import { expandEvent } from '../../data/recurrence.js?v=fbe633cf92';
-import { PRIORITY, TASK_REPEAT, RSVP } from '../../data/model.js?v=fbe633cf92';
+import { RSVP } from '../../data/model.js?v=fbe633cf92';
 import { icon } from '../icons.js?v=fbe633cf92';
 import { avatar } from '../core.js?v=fbe633cf92';
 
@@ -47,36 +47,40 @@ export function eventRow(ctx, o, { showDate = false, onDate = o.date, compact = 
   const state = repo.occurrenceState(o);
   const me = repo.currentUser().id;
   const mine = ev.participants.find((p) => p.userId === me);
-  const others = ev.participants.length;
-  return html`<li><button type="button" class="ev-row ${state}" data-action="open-occ" data-key="${o.key}">
-    <span class="ev-time">${showDate ? html`<strong>${fmtShort(o.date)}</strong> ` : ''}${timeLabel(o, onDate)}</span>
+  // 精簡顯示：清單只放時間與標題；地點、待你回覆、私人另起一行（其他細節點進去看）
+  const when = compact ? (ev.allDay ? '全天' : ev.startTime) : timeLabel(o, onDate);
+  const waiting = mine && mine.status === 'pending' && state === 'upcoming';
+  const meta = !compact && (ev.location || waiting || ev.visibility === 'private');
+  return html`<li><button type="button" class="ev-row ${state}${compact ? ' compact' : ''}" data-action="open-occ" data-key="${o.key}">
+    <span class="ev-time">${showDate ? html`<strong>${fmtShort(o.date)}</strong> ` : ''}${when}</span>
     <span class="ev-main"><span class="ev-title">${cat.icon} ${ev.title}${state === 'cancelled' ? html` <span class="tag tag-danger">已取消</span>` : state === 'past' ? html` <span class="tag">已結束</span>` : ''}</span>
-      ${compact ? '' : html`<span class="ev-meta">${ev.location ? html`${icon('pin', { size: 13 })} ${ev.location}　` : ''}${o.isRecurring ? html`${icon('repeat', { size: 13 })} 重複　` : ''}${others > 1 ? html`${icon('users', { size: 13 })} ${others} 人` : ''}${mine && mine.status === 'pending' && state === 'upcoming' ? html`　<span class="tag tag-warn">待你回覆</span>` : ''}${ev.visibility === 'private' ? html`　${icon('lock', { size: 13 })} 只有我` : ''}</span>`}
+      ${meta ? html`<span class="ev-meta">${ev.location ? html`${icon('pin', { size: 13 })} ${ev.location}` : ''}${waiting ? html` <span class="tag tag-warn">待你回覆</span>` : ''}${ev.visibility === 'private' ? html` ${icon('lock', { size: 13, label: '只有我看得到' })}` : ''}</span>` : ''}
     </span></button></li>`;
 }
 
-export function dueLabel(t, today) {
+// 清單用的期限文字：只有逾期、今天才上色，其他用淡色字（不用標籤）
+function dueText(t, today) {
   if (!t.dueDate) return '';
-  if (t.status === 'open' && t.dueDate < today) return html`<span class="tag tag-danger">${icon('alert', { size: 12 })} 逾期 ${diffDays(t.dueDate, today)} 天</span>`;
-  if (t.dueDate === today) return html`<span class="tag tag-warn">今天到期</span>`;
-  return html`<span class="tag">${relativeDay(t.dueDate, today)}・${fmtShort(t.dueDate)}</span>`;
+  if (t.status === 'open' && t.dueDate < today) return html`<span class="due danger">逾期 ${diffDays(t.dueDate, today)} 天</span>`;
+  if (t.dueDate === today) return html`<span class="due warn">今天到期</span>`;
+  const n = diffDays(today, t.dueDate);
+  return html`<span class="due">${n > 0 && n <= 7 ? relativeDay(t.dueDate, today) : fmtShort(t.dueDate)}</span>`;
 }
 
 export function taskRow(ctx, t) {
-  const { repo, today } = ctx;
+  const { repo, today, space } = ctx;
   const done = t.status === 'done';
   const flash = ctx.flash === t.id;
+  // 精簡顯示：一行標題＋一行「期限・負責人」；優先、重複、私人等細節點進去看
+  const who = space?.kind !== 'personal' && t.assigneeId ? repo.getUser(t.assigneeId) : null;
+  const due = done ? '' : dueText(t, today);
+  const doneBy = done && t.completedBy ? repo.userName(t.completedBy) : '';
   return html`<li class="task-row ${done ? 'done' : ''} ${flash ? 'just-done' : ''}">
     <button type="button" class="check ${done ? 'on' : ''}" data-action="toggle-task" data-id="${t.id}" aria-pressed="${done}" aria-label="${done ? `重新開啟：${t.title}` : `標記完成：${t.title}`}">${done ? '✓' : ''}</button>
     <button type="button" class="task-main" data-action="open-task" data-id="${t.id}">
-      <span class="task-title">${t.title}</span>
-      <span class="task-meta">${dueLabel(t, today)}
-        ${t.priority === 'high' ? html`<span class="tag tag-strong">${PRIORITY.high.icon} 高優先</span>` : t.priority === 'low' ? html`<span class="tag">${PRIORITY.low.icon} 低</span>` : ''}
-        ${t.repeat !== 'none' ? html`<span class="tag">${icon('repeat', { size: 12 })} ${TASK_REPEAT[t.repeat]}</span>` : ''}
-        ${t.visibility === 'private' ? html`<span class="tag">${icon('lock', { size: 12 })} 私人</span>` : ''}
-        ${t.assigneeId ? html`<span class="assignee">${avatar(repo.getUser(t.assigneeId), { size: 18 })}${repo.userName(t.assigneeId)}</span>` : html`<span class="muted">未指派</span>`}
-        ${done && t.completedBy ? html`<span class="muted">・${repo.userName(t.completedBy)} 完成</span>` : ''}
-      </span></button></li>`;
+      <span class="task-title">${t.priority === 'high' && !done ? html`<span class="prio-mark" title="高優先">!<span class="sr-only">高優先</span></span>` : ''}${t.title}</span>
+      ${due || who || doneBy ? html`<span class="task-meta">${due}${who ? html`<span class="assignee">${avatar(who, { size: 18 })}${who.name}</span>` : ''}${doneBy ? html`<span class="muted">${doneBy} 完成</span>` : ''}</span>` : ''}
+    </button></li>`;
 }
 
 export function txRow(ctx, t) {
@@ -86,7 +90,7 @@ export function txRow(ctx, t) {
   return html`<li><button type="button" class="tx-row" data-action="open-tx" data-id="${t.id}">
     <span class="tx-icon" aria-hidden="true">${cat.icon}</span>
     <span class="tx-main"><span class="tx-title">${t.title}${t.attachmentIds?.length ? html` ${icon('paperclip', { size: 13, label: '有附件' })}` : ''}</span>
-      <span class="tx-meta">${cat.name}・${repo.userName(t.payerId)} ${income ? '收款' : '付款'}${!income && t.splits.length > 1 ? `・${t.splits.length} 人分攤` : ''}</span></span>
+      ${ctx.space?.kind === 'personal' ? '' : html`<span class="tx-meta">${repo.userName(t.payerId)} ${income ? '收款' : '付款'}</span>`}</span>
     <span class="tx-amt ${income ? 'pos' : 'neg'}"><span class="sr-only">${income ? '收入' : '支出'}</span>${income ? '+' : '−'}${formatMoney(t.amount, t.currency).replace('−', '')}${t.currency !== 'TWD' ? html`<small>≈ ${formatMoney(t.amountBase)}</small>` : ''}</span>
   </button></li>`;
 }

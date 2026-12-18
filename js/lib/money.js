@@ -1,6 +1,6 @@
 // 金額一律以「該幣別最小顯示單位」的整數儲存（新台幣、日圓為元；美元、歐元為分），避免浮點誤差。
 export const CURRENCIES = {
-  TWD: { code: 'TWD', name: '新台幣', symbol: 'NT$', decimals: 0 },
+  TWD: { code: 'TWD', name: '新台幣', symbol: '$', decimals: 0 }, // 家人都用台幣：顯示成 $1,234 就好，不寫 NT$
   JPY: { code: 'JPY', name: '日圓', symbol: '¥', decimals: 0 },
   USD: { code: 'USD', name: '美元', symbol: 'US$', decimals: 2 },
   EUR: { code: 'EUR', name: '歐元', symbol: '€', decimals: 2 },
@@ -35,7 +35,7 @@ export function formatMoney(minor, currency = BASE_CURRENCY, { sign = false } = 
   const abs = Math.abs(minor) / 10 ** c.decimals;
   const num = abs.toLocaleString('zh-TW', { minimumFractionDigits: c.decimals, maximumFractionDigits: c.decimals });
   const prefix = minor < 0 ? '−' : sign && minor > 0 ? '+' : '';
-  return `${prefix}${c.symbol}${num}`;
+  return `${prefix}${c.symbol}\u00a0${num}`; // 符號和數字之間空一格（不斷行的空白），例如 $ 3,115
 }
 
 /** 外幣換算為新台幣（四捨五入到元）。rate 為「1 單位外幣 = rate 新台幣」 */
