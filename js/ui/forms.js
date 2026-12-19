@@ -240,11 +240,11 @@ function eventChange(repo, state, e, api, editing, event) {
   }
 }
 
-export function openEventForm(ctx, { gid, event = null, occurrence = null, date = null }) {
+export function openEventForm(ctx, { gid, event = null, occurrence = null, date = null, prefill = null }) {
   const { repo } = ctx;
   const editing = !!event;
   const state = { gid: event?.groupId || gid };
-  const d = eventDraft(repo, event, occurrence, date);
+  const d = { ...eventDraft(repo, event, occurrence, date), ...(prefill || {}) };
   openDialog({
     title: editing ? '編輯行程' : '新增行程',
     subtitle: editing && event.recurrence.freq !== 'none' ? `這是重複行程（${FREQ_LABEL[event.recurrence.freq]}），儲存時可選擇修改範圍` : '',
@@ -471,7 +471,7 @@ function updateTxLive(repo, gid, api) {
   sum.textContent = `${r.splits.length} 人分攤，每人 ${formatMoney(r.splits[0].amount, currency)}${uneven ? '（無法整除，部分成員多分 1 元）' : ''}`;
 }
 
-export function openTxForm(ctx, { gid, tx = null, type = 'expense' }) {
+export function openTxForm(ctx, { gid, tx = null, type = 'expense', prefill = null }) {
   const { repo } = ctx;
   const editing = !!tx;
   const state = { gid: tx?.groupId || gid };
@@ -480,7 +480,7 @@ export function openTxForm(ctx, { gid, tx = null, type = 'expense' }) {
   const rebuild = (api, d) => { api.setBody(txBody(repo, state.gid, d, { editing, tx })); updateTxLive(repo, state.gid, api); };
   const dlg = openDialog({
     title: editing ? '編輯帳目' : '新增帳目',
-    body: txBody(repo, state.gid, txDraft(repo, state.gid, tx, type), { editing, tx }),
+    body: txBody(repo, state.gid, { ...txDraft(repo, state.gid, tx, type), ...(prefill || {}) }, { editing, tx }),
     onInput: (e, api) => updateTxLive(repo, state.gid, api),
     onChange: (e, api) => {
       const t = e.target;

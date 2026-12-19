@@ -35,6 +35,7 @@ const P = {
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
   filter: '<path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/>',
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
 };
 
 export function icon(name, { size = 20, label = '' } = {}) {

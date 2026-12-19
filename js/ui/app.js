@@ -10,6 +10,7 @@ import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorM
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
 } from './forms.js?v=fbe633cf92';
+import { openQuickSay } from './quick-say.js?v=fbe633cf92';
 import { occFromKey } from './views/shared.js?v=fbe633cf92';
 import * as overview from './views/overview.js?v=fbe633cf92';
 import * as calendar from './views/calendar.js?v=fbe633cf92';
@@ -419,14 +420,16 @@ function openQuickAdd() {
   const opts = [['event', 'calendar', '行程'], ['expense', 'wallet', '支出'], ['income', 'wallet', '收入'], ['task', 'check', '待辦'], ['shop', 'cart', '採買項目'], ['info', 'folder', '資料卡']];
   openDialog({
     title: '要新增什麼？', subtitle: html`預設存到 ${s.icon} ${s.name}，表單中可以改選其他空間。`, hideSubmit: true, size: 'modal-sm',
-    body: html`<div class="quick-grid">${opts.map(([k, ic, l]) => html`<button type="button" class="quick" data-dlg="add" data-k="${k}">${icon(ic)}<span>${l}</span></button>`)}</div>`,
+    body: html`<button type="button" class="say-entry" data-dlg="add" data-k="say">${icon('mic', { size: 22 })}<span><strong>說一句話新增</strong><small>例如「12月水費500元」「明天晚上7點全家吃飯」</small></span></button>
+      <div class="quick-grid">${opts.map(([k, ic, l]) => html`<button type="button" class="quick" data-dlg="add" data-k="${k}">${icon(ic)}<span>${l}</span></button>`)}</div>`,
     actions: { add: (b, api) => { api.close(null); quickAdd(b.dataset.k); } },
   });
 }
 function quickAdd(k, extra = {}) {
   if (!requireWritableSpace()) return;
   const gid = ctx.space.id;
-  if (k === 'event') openEventForm(ctx, { gid, date: extra.date || null });
+  if (k === 'say') openQuickSay(ctx, { gid });
+  else if (k === 'event') openEventForm(ctx, { gid, date: extra.date || null });
   else if (k === 'expense' || k === 'income') openTxForm(ctx, { gid, type: k });
   else if (k === 'task') openTaskForm(ctx, { gid });
   else if (k === 'shop') openShoppingForm(ctx, { gid });
