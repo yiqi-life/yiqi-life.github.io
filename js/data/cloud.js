@@ -31,7 +31,7 @@ async function cloudFetch(input, init) {
   const res = await fetch(input, init);
   if (res.ok || !/\/auth\/v1\/token\b/.test(typeof input === 'string' ? input : input?.url || String(input))) return res;
   const body = await res.clone().json().catch(() => null) || {};
-  const dead = res.status < 500 && ([body.code, body.error_code].some((c) => LOGIN_DEAD.test(c)) || /invalid refresh token/i.test(`${body.msg || ''} ${body.message || ''} ${body.error_description || ''}`));
+  const dead = res.status < 500 && ([body.code, body.error_code].some((c) => LOGIN_DEAD.test(c)) || /invalid refresh token|refresh token is not valid/i.test(`${body.msg || ''} ${body.message || ''} ${body.error_description || ''}`));
   return dead ? res : new Response(JSON.stringify({ message: `temporary (${res.status})` }), { status: 503, headers: { 'Content-Type': 'application/json' } });
 }
 
