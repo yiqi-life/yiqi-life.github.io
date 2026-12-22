@@ -54,8 +54,15 @@ export function attempt(fn, success) {
 
 // ───────── 對話框 ─────────
 const openDialogs = new Set();
+const markOpen = () => document.documentElement.classList.toggle('dialog-open', openDialogs.size > 0); // 樣式用：開著時停用「下拉重新整理」
 /** 換頁、換空間或換身分時關閉所有對話框，避免殘留其他空間的內容 */
 export function closeAllDialogs() { [...openDialogs].reverse().forEach((a) => a.close(null)); }
+/** 返回時用：只關掉最上面的對話框，填到一半會先問。沒有對話框開著時回傳 false */
+export function closeTopDialog() {
+  const top = [...openDialogs].pop();
+  top?.requestClose();
+  return !!top;
+}
 /** 有沒有表單填到一半還沒儲存（例如點通知打開 App 時，不要蓋掉正在填的內容） */
 export const hasUnsavedDialog = () => [...openDialogs].some((a) => a.isDirty());
 const FIRST_FIELD = ['input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file])', 'select', 'textarea'].map((s) => `.modal-body ${s}`).join(', ');
@@ -102,6 +109,7 @@ export function openDialog({
   const api = {
     el: dlg, form,
     isDirty: () => guarded && dirty && !closed,
+    requestClose,
     setBody(content) {
       // 重畫表單時，維持「更多選項」原本展開的狀態
       const wasOpen = bodyEl.querySelector('details.more-opts')?.open;
@@ -118,6 +126,7 @@ export function openDialog({
       if (closed) return;
       closed = true;
       openDialogs.delete(api);
+      markOpen();
       dlg.close();
       const toasts = dlg.querySelector('#toasts');
       dlg.remove();
@@ -200,10 +209,12 @@ export function openDialog({
     if (e.target === dlg) requestClose(); // 點背景關閉
   });
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); requestClose(); });
+  dlg.addEventListener('close', () => api.close(null)); // 被瀏覽器直接關掉時（例如 Android 連按兩次返回），也要收乾淨
   if (onInput) dlg.addEventListener('input', (e) => onInput(e, api));
   if (onChange) dlg.addEventListener('change', (e) => onChange(e, api));
   document.body.appendChild(dlg);
   openDialogs.add(api);
+  markOpen();
   dlg.showModal();
   const focusEl = quiet && window.matchMedia?.('(pointer: coarse)').matches ? dlg.querySelector('.modal-title')
     : (initialFocus && dlg.querySelector(initialFocus)) || dlg.querySelector(FIRST_FIELD);
@@ -233,6 +244,11 @@ export function chooseDialog({ title, message, options }) {
   });
   d.el.querySelector('.choice')?.focus();
   return d.done;
+}
+
+/** 平常用不到的整塊內容收起來，要看再點開（id 用來在畫面更新後維持展開） */
+export function foldCard(id, title, content, { open = false, cls = '' } = {}) {
+  return html`<details class="card fold ${cls}" data-keep="${id}" ${open ? raw('open') : ''}><summary><h2>${title}</h2>${icon('chevronD', { size: 18 })}</summary><div class="fold-body">${content}</div></details>`;
 }
 
 // ───────── 表單欄位 ─────────

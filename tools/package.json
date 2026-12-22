@@ -3,9 +3,12 @@
   "private": true,
   "description": "一起生活：發布用打包工具（node build.mjs）",
   "type": "module",
-  "scripts": { "build": "node build.mjs" },
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "devDependencies": {
     "@supabase/supabase-js": "2.119.2",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "qrcode-generator": "1.4.4"
   }
 }

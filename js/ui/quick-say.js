@@ -165,7 +165,7 @@ export function openQuickSay(ctx, { gid }) {
     return html`<div class="say">
       <label class="say-q" for="say_text">說說看要記什麼？</label>
       <textarea id="say_text" name="say" class="say-text" rows="2" maxlength="200" enterkeyhint="done" autocomplete="off" placeholder="例如：12月水費500元"></textarea>
-      <p class="say-tip">${icon('mic', { size: 15 })} 按鍵盤上的麥克風就能用說的。沒講到的，下面會讓你選。</p>
+      <p class="say-tip">${icon('mic', { size: 15 })} 按鍵盤上的麥克風就能用說的</p>
       <div class="say-examples" data-examples>${examples.map((e) => html`<button type="button" class="say-ex" data-dlg="example" data-v="${e}">${e}</button>`)}</div>
       <div data-card></div>
     </div>`;
@@ -235,7 +235,7 @@ export function openQuickSay(ctx, { gid }) {
   api = openDialog({
     title: '說一句話新增', subtitle: html`存到 ${space.icon} ${space.name}`, submitLabel: '儲存', size: 'say-modal',
     body: body(),
-    footer: html`<button type="button" class="btn btn-ghost btn-sm" data-dlg="full">改用完整表單</button>`,
+    footer: html`<button type="button" class="btn btn-ghost btn-sm" data-dlg="full">完整表單</button>`,
     initialFocus: '#say_text',
     onInput: (e) => {
       const t = e.target;
@@ -306,7 +306,7 @@ export function openQuickSay(ctx, { gid }) {
   });
   // 鍵盤上的「完成」：收起鍵盤，看下面的確認內容（不換行、不直接儲存）
   api.el.querySelector('#say_text').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.blur(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.target.blur(); }
   });
   return api;
 }

@@ -3,7 +3,8 @@ import { addDays, fmtDate, monthOf, nowParts } from '../../lib/dates.js?v=fbe633
 import { formatMoney } from '../../lib/money.js?v=fbe633cf92';
 import { icon } from '../icons.js?v=fbe633cf92';
 import { progress } from '../core.js?v=fbe633cf92';
-import { eventRow, taskRow } from './shared.js?v=fbe633cf92';
+import { riskyPlace } from '../../lib/env.js?v=fbe633cf92';
+import { KEEP_LABEL, KEEP_WHY, collapseRepeats, eventRow, taskRow } from './shared.js?v=fbe633cf92';
 
 export const title = '總覽';
 
@@ -22,6 +23,20 @@ function hero(ctx, time) {
   </section>`;
 }
 
+// 免密碼帳號可能留不住時（iPhone 的瀏覽器分頁、LINE 裡面）才出現；按「先不用」後 30 天內不再提
+const KEEP_KEY = 'yiqi-keep-later';
+export function keepLater() { try { localStorage.setItem(KEEP_KEY, String(Date.now())); } catch { /* 不能存就下次再提 */ } }
+function keepTip(ctx) {
+  const place = ctx.cloud ? riskyPlace() : '';
+  if (!place) return '';
+  try { if (Date.now() - Number(localStorage.getItem(KEEP_KEY)) < 30 * 86400000) return ''; } catch { /* 讀不到就照常顯示 */ }
+  return html`<section class="card keep-tip" aria-labelledby="ov-keep">
+    <h2 id="ov-keep">建議${KEEP_LABEL[place]}</h2>
+    <p class="small">${KEEP_WHY[place]}。</p>
+    <div class="btn-pair"><button type="button" class="btn btn-primary btn-sm" data-action="keep-account">看怎麼做</button><button type="button" class="btn btn-ghost btn-sm" data-action="keep-later">先不用</button></div>
+  </section>`;
+}
+
 // 結算：只顯示和「我」有關的那幾筆（沒有就整塊不顯示）
 function mySettle(ctx, mine) {
   const { repo, me } = ctx;
@@ -36,7 +51,7 @@ export function render(ctx) {
   const personal = space.kind === 'personal';
   const time = nowParts(repo.now()).time;
   const todayOcc = repo.listOccurrences(gid, today, today);
-  const upcoming = repo.listOccurrences(gid, addDays(today, 1), addDays(today, 14), { status: 'active' }).slice(0, 3);
+  const upcoming = collapseRepeats(repo.listOccurrences(gid, addDays(today, 1), addDays(today, 14), { status: 'active' })).slice(0, 3);
   const open = repo.listTasks(gid, { status: 'open' });
   const overdue = open.filter((t) => t.dueDate && t.dueDate < today);
   const dueToday = open.filter((t) => t.dueDate === today);
@@ -53,7 +68,8 @@ export function render(ctx) {
 
   return html`
     ${hero(ctx, time)}
-    <div class="cards">
+    ${keepTip(ctx)}
+    <div class="cards ${pending.length ? 'cards-4' : ''}">
       ${pending.length ? html`<section class="card card-accent" aria-labelledby="ov-rsvp">
         <div class="card-head"><h2 id="ov-rsvp">等你回覆</h2></div>
         <ul class="rsvp-quick">${pending.map((o) => html`<li>

@@ -12,7 +12,7 @@ export function render(ctx) {
   const { repo, space, ui, today, prefs } = ctx;
   const cards = repo.listInfo(space.id);
   return html`${pageHead('重要資料', html`${space.icon} ${space.name}`, space.archived ? '' : html`<button type="button" class="btn btn-primary fab-dup" data-action="new-info">${icon('plus', { size: 18 })} 新增資料卡</button>`)}
-    <p class="notice">${icon('lock', { size: 16 })} 新資料卡預設只有你看得到。請<strong>不要</strong>存放密碼、身分證字號或信用卡號。</p>
+    <p class="page-note">${icon('lock', { size: 14 })} 新資料卡只有你看得到，可以再改成大家都看得到。<strong>不要存密碼、身分證或信用卡號。</strong></p>
     ${cards.length ? html`<ul class="info-grid">${cards.map((c) => {
       const t = INFO_TYPES[c.type];
       const masked = c.sensitive && prefs.maskSensitive && !ui.revealed.has(c.id);
@@ -21,7 +21,7 @@ export function render(ctx) {
         <div class="info-top"><span class="info-type">${t.icon} ${t.label}</span>${visBadge(c.visibility)}</div>
         <h2 class="info-title"><button type="button" class="link-btn" data-action="open-info" data-id="${c.id}">${c.title}</button></h2>
         ${masked ? html`<p class="info-content masked" aria-label="內容已遮蔽">•••• •••• ••••</p>` : html`<p class="info-content pre">${c.content || '（沒有內容）'}</p>`}
-        ${c.dueDate ? html`<p class="info-due ${days < 0 ? 'past' : days <= 30 ? 'soon' : ''}">${icon('calendar', { size: 14 })} ${fmtDate(c.dueDate, { year: true })}（${relativeDay(c.dueDate, today)}）</p>` : ''}
+        ${c.dueDate ? html`<p class="info-due ${days < 0 ? 'past' : days <= 30 ? 'soon' : ''}">${icon('calendar', { size: 14 })} ${fmtDate(c.dueDate, { year: true, weekday: false })}・${relativeDay(c.dueDate, today)}</p>` : ''}
         <div class="info-actions">
           ${c.sensitive && prefs.maskSensitive ? html`<button type="button" class="btn btn-ghost btn-sm" data-action="reveal" data-id="${c.id}" aria-pressed="${!masked}">${icon(masked ? 'eye' : 'eyeOff', { size: 16 })} ${masked ? '顯示' : '隱藏'}</button>` : ''}
           ${!masked && c.content ? html`<button type="button" class="btn btn-ghost btn-sm" data-action="copy-info" data-id="${c.id}">${icon('copy', { size: 16 })} 複製</button>` : ''}

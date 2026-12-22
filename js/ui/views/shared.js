@@ -1,20 +1,40 @@
 import { html } from '../../lib/html.js?v=fbe633cf92';
-import { fmtDate, fmtMonth, fmtShort, relativeDay, diffDays } from '../../lib/dates.js?v=fbe633cf92';
+import { fmtDate, fmtMonth, fmtShort, monthOf, relativeDay, diffDays } from '../../lib/dates.js?v=fbe633cf92';
 import { formatMoney } from '../../lib/money.js?v=fbe633cf92';
-import { expandEvent } from '../../data/recurrence.js?v=fbe633cf92';
+import { inAppName } from '../../lib/env.js?v=fbe633cf92';
+import { expandEvent, FREQ_LABEL } from '../../data/recurrence.js?v=fbe633cf92';
 import { RSVP } from '../../data/model.js?v=fbe633cf92';
 import { icon } from '../icons.js?v=fbe633cf92';
 import { avatar } from '../core.js?v=fbe633cf92';
 
-export function pageHead(title, sub = '', actions = '') {
-  return html`<div class="page-head"><div><h1 class="page-title" tabindex="-1">${title}</h1>${sub ? html`<p class="page-sub">${sub}</p>` : ''}</div>${actions ? html`<div class="page-actions">${actions}</div>` : ''}</div>`;
+/** tools：和標題放同一排的切換（檢視方式、月份、分頁），手機上才不會一層一層往下疊 */
+export function pageHead(title, sub = '', actions = '', tools = '') {
+  return html`<div class="page-head"><div class="ph-title"><h1 class="page-title" tabindex="-1">${title}</h1>${sub ? html`<p class="page-sub">${sub}</p>` : ''}</div>${tools ? html`<div class="page-tools">${tools}</div>` : ''}${actions ? html`<div class="page-actions">${actions}</div>` : ''}</div>`;
 }
 
 /** 通知與動態的文字：以前存下來的紀錄，金額也統一寫成「$ 3,115」 */
 export const activityText = (a) => String(a.text).replace('（僅為紀錄，App 未進行任何付款）', '').replace(/(?:NT)?\$\s?(?=\d)/g, '$\u00a0');
 
-export function monthNav(ym, action) {
+/** 篩選：平常只有一顆按鈕，點了才展開；有套用時按鈕上標出幾個條件 */
+// 帳號留不住的地方（見 lib/env.js 的 riskyPlace）：按鈕文字和原因，總覽和設定頁共用
+export const KEEP_LABEL = { tab: '放到主畫面', inapp: '改用手機的瀏覽器' };
+export const KEEP_WHY = {
+  tab: html`<strong>iPhone 的瀏覽器一週沒打開這裡，可能會自動清掉帳號</strong>，從主畫面打開就不會`,
+  inapp: html`<strong>你正在 ${inAppName()} 裡面打開，帳號只留在這裡</strong>，用 Safari 或 Chrome 會找不到`,
+};
+
+export function filterPop(id, count, fields, clearAction) {
+  return html`<details class="pop filters" data-keep="${id}"><summary class="pop-btn ${count ? 'on' : ''}">${icon('filter', { size: 16 })}<span>篩選</span>${count ? html`<b>${count}<span class="sr-only"> 個條件</span></b>` : ''}</summary>
+    <div class="pop-panel filter-row">${fields}${count ? html`<button type="button" class="btn btn-ghost btn-sm" data-action="${clearAction}">清除篩選</button>` : ''}</div></details>`;
+}
+/** 有套用篩選時，在清單上方寫清楚現在只看到哪些，免得以為資料不見了 */
+export const filterNote = (labels, clearAction) => (labels.length
+  ? html`<p class="filter-note"><span>只顯示：${labels.join('、')}</span><button type="button" class="link-btn" data-action="${clearAction}">清除</button></p>` : '');
+
+/** today：今天的日期；翻到別的月份時多一顆「本月」可以直接回來 */
+export function monthNav(ym, action, today) {
   return html`<div class="month-nav" role="group" aria-label="切換月份">
+    ${ym !== monthOf(today) ? html`<button type="button" class="btn btn-ghost btn-sm" data-action="${action}" data-d="0">本月</button>` : ''}
     <button type="button" class="icon-btn" data-action="${action}" data-d="-1" aria-label="上個月">${icon('chevronL')}</button>
     <span class="month-label" aria-live="polite">${fmtMonth(ym)}</span>
     <button type="button" class="icon-btn" data-action="${action}" data-d="1" aria-label="下個月">${icon('chevronR')}</button></div>`;
@@ -43,7 +63,13 @@ export function timeLabel(o, onDate = o.date) {
   return `${ev.startTime}–${ev.endTime}`;
 }
 
-export function eventRow(ctx, o, { showDate = false, onDate = o.date, compact = false } = {}) {
+/** 重複的行程只留最近的一次：每天、每週的事才不會把清單洗滿（清單上會標「每週」） */
+export function collapseRepeats(list) {
+  const seen = new Set();
+  return list.filter((o) => !o.isRecurring || (!seen.has(o.event.id) && seen.add(o.event.id)));
+}
+
+export function eventRow(ctx, o, { showDate = false, onDate = o.date, compact = false, repeat = false } = {}) {
   const { repo } = ctx;
   const ev = o.event;
   const cat = repo.category(ev.categoryId);
@@ -53,11 +79,12 @@ export function eventRow(ctx, o, { showDate = false, onDate = o.date, compact = 
   // 精簡顯示：清單只放時間與標題；地點、待你回覆、私人另起一行（其他細節點進去看）
   const when = compact ? (ev.allDay ? '全天' : ev.startTime) : timeLabel(o, onDate);
   const waiting = mine && mine.status === 'pending' && state === 'upcoming';
-  const meta = !compact && (ev.location || waiting || ev.visibility === 'private');
+  const every = repeat && o.isRecurring ? FREQ_LABEL[ev.recurrence.freq] : '';
+  const meta = !compact && (ev.location || waiting || every || ev.visibility === 'private');
   return html`<li><button type="button" class="ev-row ${state}${compact ? ' compact' : ''}" data-action="open-occ" data-key="${o.key}">
     <span class="ev-time">${showDate ? html`<strong>${fmtShort(o.date)}</strong> ` : ''}${when}</span>
-    <span class="ev-main"><span class="ev-title">${cat.icon} ${ev.title}${state === 'cancelled' ? html` <span class="tag tag-danger">已取消</span>` : state === 'past' ? html` <span class="tag">已結束</span>` : ''}</span>
-      ${meta ? html`<span class="ev-meta">${ev.location ? html`${icon('pin', { size: 13 })} ${ev.location}` : ''}${waiting ? html` <span class="tag tag-warn">待你回覆</span>` : ''}${ev.visibility === 'private' ? html` ${icon('lock', { size: 13, label: '只有我看得到' })}` : ''}</span>` : ''}
+    <span class="ev-main"><span class="ev-title">${cat.icon} ${ev.title}${state === 'cancelled' ? html` <span class="tag tag-danger">已取消</span>` : state === 'past' ? html`<span class="sr-only">（已結束）</span>` : ''}</span>
+      ${meta ? html`<span class="ev-meta">${every ? html`${icon('repeat', { size: 13 })} ${every}${ev.location ? '　' : ''}` : ''}${ev.location ? html`${icon('pin', { size: 13 })} ${ev.location}` : ''}${waiting ? html` <span class="tag tag-warn">待你回覆</span>` : ''}${ev.visibility === 'private' ? html` ${icon('lock', { size: 13, label: '只有我看得到' })}` : ''}</span>` : ''}
     </span></button></li>`;
 }
 
@@ -104,4 +131,4 @@ export function groupByDate(list, key = (x) => x.date) {
   for (const x of list) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
   return [...m.entries()];
 }
-export const dateHeading = (d, today) => html`<h3 class="date-head">${fmtDate(d)}<span class="muted">${relativeDay(d, today)}</span></h3>`;
+export const dateHeading = (d, today) => html`<h3 class="date-head">${fmtDate(d, { year: d.slice(0, 4) !== today.slice(0, 4) })}<span class="muted">${relativeDay(d, today)}</span></h3>`;

@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="description" content="一起生活：和家人、伴侶、室友共同管理行程、記帳分攤、預算、待辦與重要資料，成員之間即時同步">
   <meta name="theme-color" content="#fbf5ec">
   <title>一起生活</title>
@@ -12,16 +12,24 @@
   <meta name="apple-mobile-web-app-title" content="一起生活">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
+  <script>
+    // 先套用上次選的外觀，深色模式打開時才不會先閃一下白色（App 啟動後由 js/ui/app.js 接手）
+    try {
+      var t = localStorage.getItem('yiqi-theme'), r = document.documentElement;
+      if (t === 'system') r.removeAttribute('data-theme'); else if (t) r.dataset.theme = t;
+      if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) document.querySelector('meta[name="theme-color"]').content = '#121214';
+    } catch (e) { /* 讀不到就用預設的明亮外觀 */ }
+  </script>
   <link rel="preconnect" href="https://fwzhqlsxjeugswjccfnl.supabase.co" crossorigin>
-  <link rel="stylesheet" href="assets/styles-5QOXQ4OX.css">
-  <link rel="modulepreload" href="assets/chunk-MI2V6P6H.js">
-  <link rel="modulepreload" href="assets/chunk-WOT6VMZA.js">
+  <link rel="stylesheet" href="assets/styles-6BHCK66F.css">
+  <link rel="modulepreload" href="assets/chunk-QAP4CT3P.js">
+  <link rel="modulepreload" href="assets/chunk-QH3SRDGB.js">
 </head>
 <body>
   <div id="app"><p style="padding:24px">載入中…</p></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <div id="sr-live" class="sr-only" aria-live="polite"></div>
   <noscript><p style="padding:24px">「一起生活」需要啟用 JavaScript 才能使用。</p></noscript>
-  <script type="module" src="assets/app-SC2KNMXI.js"></script>
+  <script type="module" src="assets/app-44ID77UP.js"></script>
 </body>
 </html>

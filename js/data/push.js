@@ -3,6 +3,7 @@
 // - 每台裝置要各自開啟；要送哪些通知（記帳、下週安排、行程）存在個人偏好 prefs.push，所有裝置共用
 // - 通知由雲端的 Edge Function「push」送出（見 supabase/README.md）
 import { VAPID_PUBLIC_KEY } from '../config.js?v=fbe633cf92';
+import { isIOS, isStandalone } from '../lib/env.js?v=fbe633cf92';
 import { getClient, CloudError, cloudError } from './cloud.js?v=fbe633cf92';
 
 const SYNC_KEY = 'yiqi-push-sync';          // 上次把這台裝置登記到雲端的時間（避免每次打開都登記）
@@ -30,8 +31,8 @@ const store = {
 /** 這台裝置的環境：是不是 iPhone／iPad、是不是從主畫面打開、支不支援推播、通知權限 */
 export function pushEnv() {
   const nav = typeof navigator === 'undefined' ? {} : navigator;
-  const ios = /iPad|iPhone|iPod/.test(nav.userAgent || '') || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
-  const standalone = nav.standalone === true || (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches);
+  const ios = isIOS();
+  const standalone = isStandalone();
   const supported = !!VAPID_PUBLIC_KEY && 'serviceWorker' in nav && typeof window !== 'undefined' && 'PushManager' in window && 'Notification' in window;
   const permission = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
   return { ios, standalone, supported, permission };

@@ -3,12 +3,12 @@ import { CURRENCIES } from '../../lib/money.js?v=fbe633cf92';
 import { REMINDERS, GROUP_COLORS, PUSH_DAILY_TIMES } from '../../data/model.js?v=fbe633cf92';
 import * as push from '../../data/push.js?v=fbe633cf92';
 import { icon } from '../icons.js?v=fbe633cf92';
-import { avatar, select, confirmDialog, attempt, toast, openDialog, field, errorMessage } from '../core.js?v=fbe633cf92';
-import { pageHead } from './shared.js?v=fbe633cf92';
+import { avatar, select, confirmDialog, attempt, toast, openDialog, field, foldCard, errorMessage } from '../core.js?v=fbe633cf92';
+import { KEEP_LABEL, KEEP_WHY, pageHead } from './shared.js?v=fbe633cf92';
+import { riskyPlace, shareLink } from '../../lib/env.js?v=fbe633cf92';
 
-const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 async function qrSvg(text) {
-  const mod = await import(QR_LIB);
+  const mod = await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm'); // 發布版會打包進 assets/，不向外部下載
   const qrcode = mod.default || mod.qrcode;
   const qr = qrcode(0, 'M');
   qr.addData(text);
@@ -16,31 +16,40 @@ async function qrSvg(text) {
   return qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true, alt: '登入連結的 QR code' });
 }
 
-// 產生「在其他裝置登入」的一次性連結（10 分鐘、只能用一次），並顯示 QR code
-function openDeviceLink(ctx) {
+// 產生「在其他裝置登入」的一次性連結（10 分鐘、只能用一次）。同一個連結也用來把帳號搬到比較留得住的地方：
+// place 是 'tab'（iPhone 的瀏覽器分頁 → 主畫面的 App）、'inapp'（LINE 等 App 裡 → 手機的瀏覽器），留空則是登入另一台裝置
+export function openDeviceLink(ctx, place = '') {
   let timer = null;
+  const steps = {
+    '': html`<li>用<strong>新手機的相機</strong>掃描 QR code，或把連結傳給自己，再用 Safari 或 Chrome 打開。</li>
+        <li>會自動登入<strong>同一個帳號</strong>，這台裝置也會保持登入。</li>
+        <li>要登入 iPhone <strong>主畫面的 App</strong>：按「複製連結」，打開主畫面的 App，按「貼上登入連結」。</li>`,
+    tab: html`<li>按下面的<strong>「複製連結」</strong>。</li>
+        <li>按瀏覽器的「分享」（方框加向上箭頭，找不到就先按「⋯」），選<strong>「加入主畫面」</strong>，再按「新增」。</li>
+        <li>從主畫面打開「一起生活」，按<strong>「貼上登入連結」</strong>。</li>`,
+    inapp: html`<li>按下面的<strong>「複製連結」</strong>。</li>
+        <li>打開 Safari 或 Chrome，貼到網址列並前往。</li>
+        <li>會自動登入同一個帳號，之後都從那裡打開。</li>`,
+  }[place];
   const api = openDialog({
-    title: '在其他裝置登入這個帳號', size: 'modal-sm', hideSubmit: true,
+    title: { '': '在其他裝置登入這個帳號', tab: '放到 iPhone 主畫面', inapp: '改用手機的瀏覽器' }[place], size: 'modal-sm', hideSubmit: true,
     body: html`<p class="muted">正在產生登入連結…</p>`,
     onClose: () => clearInterval(timer),
     actions: {
-      regen: () => { api.close(null); openDeviceLink(ctx); },
+      regen: () => { api.close(null); openDeviceLink(ctx, place); },
       copy: async (b) => {
         try { await navigator.clipboard.writeText(b.dataset.text); toast('已複製。請只傳給你自己，不要傳給別人'); } catch { toast('這個環境不允許自動複製，請長按連結手動複製', { type: 'info' }); }
       },
     },
   });
   ctx.cloud.createLoginLink().then(async (token) => {
-    const link = `${location.origin}${location.pathname}#/device/${token}`;
+    const link = shareLink(`device/${token}`);
     const until = Date.now() + 10 * 60 * 1000;
-    api.setBody(html`<ol class="steps">
-        <li>用<strong>新手機的相機</strong>掃描下面的 QR code，或把連結傳給自己（例如 LINE 的 Keep 筆記），再用 Safari 或 Chrome 打開。</li>
-        <li>打開後會自動登入<strong>同一個帳號</strong>，資料都在。這台裝置也會保持登入。</li>
-        <li><strong>加到 iPhone 主畫面的 App</strong> 和 Safari 是分開的，點連結不會打開它。請按「複製連結」，打開主畫面的 App，在歡迎畫面按「貼上登入連結」（已經建了新帳號的話，到「設定 › 我有登入連結」）。</li></ol>
-      <div class="qr-box" data-live="qr"><p class="muted small">產生 QR code 中…</p></div>
-      <div class="invite-box fresh"><div class="invite-main"><span class="label">登入連結（<span data-live="left">10:00</span> 後失效・只能用一次）</span><code class="invite-link">${link}</code></div>
-        <button type="button" class="btn btn-secondary btn-sm" data-dlg="copy" data-text="${link}">${icon('copy', { size: 16 })} 複製連結</button></div>
-      <p class="notice warn-notice small">${icon('info', { size: 14 })} <span>這個連結就是<strong>你帳號的鑰匙</strong>：只能用在你自己的裝置，<strong>不要傳給別人或貼到群組</strong>。要邀請家人，請用群組頁的「邀請連結」。</span></p>`);
+    api.setBody(html`<ol class="steps">${steps}</ol>
+      ${place ? '' : html`<div class="qr-box" data-live="qr"><p class="muted small">產生 QR code 中…</p></div>`}
+      <div class="invite-box fresh"><div class="invite-main"><span class="label"><span data-live="left">10:00</span> 後失效・只能用一次</span><code class="invite-link">${link}</code></div>
+        <button type="button" class="btn ${place ? 'btn-primary' : 'btn-secondary'} btn-sm" data-dlg="copy" data-text="${link}">${icon('copy', { size: 16 })} 複製連結</button></div>
+      <p class="notice warn-notice small">${icon('info', { size: 14 })} <span>這個連結就是<strong>你帳號的鑰匙</strong>，不要傳給別人。要邀請家人，請用群組頁的「邀請連結」。</span></p>`);
     const tick = () => {
       const left = Math.max(0, until - Date.now());
       const el = api.el.querySelector('[data-live="left"]');
@@ -48,6 +57,7 @@ function openDeviceLink(ctx) {
       if (!left) { clearInterval(timer); api.setBody(html`<p>這個登入連結已經超過 10 分鐘，失效了。</p><button type="button" class="btn btn-primary" data-dlg="regen">重新產生</button>`); }
     };
     timer = setInterval(tick, 1000);
+    if (place) return;
     try { const svg = await qrSvg(link); const box = api.el.querySelector('[data-live="qr"]'); if (box) box.innerHTML = svg; }
     catch { const box = api.el.querySelector('[data-live="qr"]'); if (box) box.innerHTML = '<p class="muted small">QR code 無法顯示，請改用「複製連結」。</p>'; }
   }).catch((e) => api.setBody(html`<p class="field-error" role="alert">無法產生登入連結：${e.message}</p>`));
@@ -79,9 +89,8 @@ function pushBlock(ctx) {
         <button type="button" class="btn btn-ghost btn-sm" data-action="push-off">關閉這台裝置的通知</button></div>`;
   }
   if (s.ios && !s.standalone) {
-    return html`<p class="notice">${icon('info', { size: 16 })} <span>iPhone 要從<strong>主畫面的 App</strong> 打開，才收得到通知（Safari 分頁裡沒辦法）。</span></p>
-      <ol class="steps"><li>按 Safari 下方的「分享」按鈕（方框加向上箭頭）。</li><li>選「加入主畫面」，再按「新增」。</li><li>從主畫面打開「一起生活」，到「設定」按「開啟通知」。</li></ol>
-      <p class="muted small">主畫面的 App 和 Safari 是分開的：加入前請先按上面的「在其他裝置登入」，把帳號帶過去。</p>`;
+    return html`<p>iPhone 要從<strong>主畫面的 App</strong> 打開，才收得到通知。放好後，到那裡的「設定」按「開啟通知」。</p>
+      <button type="button" class="btn btn-secondary btn-sm" data-action="keep-account">${KEEP_LABEL[riskyPlace()]}，看怎麼做</button>`;
   }
   if (!s.supported) {
     return html`<p class="notice">${icon('info', { size: 16 })} <span>這個瀏覽器收不到通知。${s.ios ? 'iPhone 需要更新到 iOS 16.4 以上。' : '請改用 Chrome、Edge、Firefox 或 Safari 的最新版。'}</span></p>`;
@@ -103,43 +112,38 @@ export function render(ctx) {
   const perm = notifSupported() ? Notification.permission : 'unsupported';
   const permText = { granted: '已允許', denied: '已封鎖（需到瀏覽器網站設定中修改）', default: '尚未詢問', unsupported: '這個瀏覽器不支援通知' }[perm];
   const kb = Math.round(repo.storageBytes() / 1024);
-  return html`${pageHead('設定', '個人資料、偏好、提醒、隱私與資料管理')}
+  const risk = riskyPlace();
+  return html`${pageHead('設定')}
     <div class="settings">
       <section class="card" aria-labelledby="s-acc">
-        <h2 id="s-acc">帳號與登入狀態</h2>
-        <div class="profile-row">${avatar(me, { size: 48 })}<div><strong>${me.name}</strong><p class="muted small">${cloud ? '雲端同步帳號（免密碼）' : demo ? '示範帳號（未登入）' : '本機帳號（未登入）'}</p></div>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="edit-profile">${icon('edit', { size: 16 })} 編輯個人資料</button></div>
-        ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>你的帳號沒有密碼，是<strong>記在這個瀏覽器裡</strong>的。清除瀏覽器資料或按「登出」後就<strong>回不來了</strong>。換手機或加到主畫面前，請先按下面的「在其他裝置登入」。</span></p>
-          <div class="btn-pair"><button type="button" class="btn btn-primary btn-sm" data-action="device-link">${icon('link', { size: 16 })} 在其他裝置登入</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-action="paste-login">我有登入連結（換成我原本的帳號）</button></div>`
-          : html`<p class="notice">${icon('info', { size: 16 })} <span>目前<strong>沒有連接任何雲端帳號或伺服器</strong>：沒有真正的登入、密碼或跨裝置同步。所有資料只存在這個瀏覽器的 localStorage。</span></p>`}
+        <h2 id="s-acc">帳號</h2>
+        <div class="profile-row">${avatar(me, { size: 48 })}<div><strong>${me.name}</strong><p class="muted small">${cloud ? '資料會同步到雲端' : demo ? '示範帳號' : '只存在這個瀏覽器'}</p></div>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="edit-profile">${icon('edit', { size: 16 })} 編輯</button></div>
+        ${cloud ? html`<p class="notice warn-notice">${icon('info', { size: 16 })} <span>帳號沒有密碼，只記在這個瀏覽器裡，${KEEP_WHY[risk] || html`<strong>清除瀏覽器資料或登出就回不來了</strong>`}。換手機前，請先按「在其他裝置登入」。</span></p>
+          <div class="btn-pair">${risk ? html`<button type="button" class="btn btn-primary btn-sm" data-action="keep-account">${KEEP_LABEL[risk]}</button>` : ''}
+            <button type="button" class="btn ${risk ? 'btn-secondary' : 'btn-primary'} btn-sm" data-action="device-link">${icon('link', { size: 16 })} 在其他裝置登入</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="paste-login">我有登入連結</button></div>`
+          : html`<p class="notice">${icon('info', { size: 16 })} <span>沒有連接雲端：資料只存在這個瀏覽器，<strong>不會同步</strong>到其他裝置。</span></p>`}
         ${demo ? html`<h3 class="sub-head">切換示範身分</h3>
-          <p class="muted small">用不同成員的身分操作，可以測試回覆行程、權限與群組隔離。這只在示範模式提供。</p>
           <ul class="identity-list">${repo.demoUsers().map((u) => html`<li>${avatar(u, { size: 28 })}<span>${u.name}</span>${u.id === me.id ? html`<span class="tag tag-accent">目前身分</span>` : html`<button type="button" class="btn btn-ghost btn-sm" data-action="switch-user" data-id="${u.id}">${icon('swap', { size: 14 })} 切換</button>`}</li>`)}</ul>` : ''}
       </section>
 
       <section class="card" aria-labelledby="s-pref">
         <h2 id="s-pref">偏好</h2>
         <div class="form-grid">
-          ${select({ label: '每週第一天', name: 'weekStart', value: prefs.weekStart, attrs: 'data-change="pref" data-type="number"', options: [[0, '星期日'], [1, '星期一']] })}
-          ${select({ label: '外觀', name: 'theme', value: prefs.theme, attrs: 'data-change="pref"', options: [['light', '明亮（預設）'], ['dark', '深色'], ['system', '跟隨手機或電腦的設定']] })}
-          ${select({ label: '新帳目預設幣別', name: 'currency', value: prefs.currency, attrs: 'data-change="pref"', options: Object.values(CURRENCIES).map((c) => [c.code, `${c.name}（${c.code}）`]), hint: '統計與結算一律換算為新台幣' })}
-          ${select({ label: '新增資料預設可見範圍', name: 'defaultVisibility', value: prefs.defaultVisibility, attrs: 'data-change="pref"', options: [['group', '所有成員'], ['private', '只有我']], hint: '適用於群組中的行程與待辦；資料卡一律預設「只有我」' })}
+          ${select({ label: '每週第一天', name: 'weekStart', half: true, value: prefs.weekStart, attrs: 'data-change="pref" data-type="number"', options: [[0, '星期日'], [1, '星期一']] })}
+          ${select({ label: '外觀', name: 'theme', half: true, value: prefs.theme, attrs: 'data-change="pref"', options: [['light', '明亮'], ['dark', '深色'], ['system', '跟隨手機']] })}
+          ${select({ label: '記帳幣別', name: 'currency', half: true, value: prefs.currency, attrs: 'data-change="pref"', options: Object.values(CURRENCIES).map((c) => [c.code, c.name]) })}
+          ${select({ label: '新行程和待辦', name: 'defaultVisibility', half: true, value: prefs.defaultVisibility, attrs: 'data-change="pref"', options: [['group', '大家都看得到'], ['private', '只有我看得到']] })}
         </div>
-        <p class="muted small">日期與時間一律以台北時間（UTC+8）顯示。</p>
       </section>
 
       <section class="card" aria-labelledby="s-rem">
         <h2 id="s-rem">提醒與通知</h2>
-        <div class="form-grid">${select({ label: '新行程預設提醒', name: 'defaultReminder', value: prefs.defaultReminder ?? '', attrs: 'data-change="pref" data-type="reminder"', options: REMINDERS.map(([v, l]) => [v ?? '', l]) })}</div>
+        <div class="form-grid">${select({ label: '新行程多久前提醒', name: 'defaultReminder', value: prefs.defaultReminder ?? '', attrs: 'data-change="pref" data-type="reminder"', options: REMINDERS.map(([v, l]) => [v ?? '', l]) })}</div>
         ${cloud ? html`<h3 class="sub-head">手機通知</h3>${pushBlock(ctx)}
-          <ul class="facts">
-            <li><strong>站內通知</strong>：家人新增或修改行程、帳目、待辦時，會記在右上角鈴鐺，要打開 App 才看得到（這類動態目前不會推播）。</li>
-          </ul>` : html`<ul class="facts">
-          <li><strong>站內通知</strong>：行程、帳目、待辦有變動時，會在右上角鈴鐺記錄給相關成員。這些通知只存在這台裝置，<strong>不會寄出 Email、簡訊或推播</strong>。</li>
-          <li><strong>行程提醒</strong>：只有在這個 App 開著時才會檢查並跳出站內提醒；關閉分頁後不會提醒。手機通知（App 關著也會提醒）需要使用雲端帳號。</li>
-          <li><strong>瀏覽器通知權限</strong>：${permText}。App 不會自動詢問，只有你按下面的按鈕才會詢問。</li>
-        </ul>
+          <p class="muted small">家人新增或修改內容，會記在右上角的鈴鐺，打開 App 就看得到。</p>` : html`
+        <p class="muted small">行程提醒只有 App 開著時才會跳出來；要 App 關著也收到，需要用雲端帳號。瀏覽器通知：${permText}。</p>
         <div class="btn-pair">
           ${perm === 'default' ? html`<button type="button" class="btn btn-secondary" data-action="ask-notify">允許瀏覽器通知</button>` : ''}
           ${perm === 'granted' ? html`<div class="check-field"><input type="checkbox" id="bn" data-change="browser-notify" ${prefs.browserNotify ? raw('checked') : ''}><label for="bn">App 開啟時，行程提醒也用瀏覽器通知顯示</label></div>
@@ -149,41 +153,38 @@ export function render(ctx) {
 
       <section class="card" aria-labelledby="s-priv">
         <h2 id="s-priv">隱私</h2>
-        <div class="check-field"><input type="checkbox" id="mask" data-change="mask" ${prefs.maskSensitive ? raw('checked') : ''}><label for="mask">遮蔽標記為「敏感」的資料卡內容<span class="hint">需要時再點「顯示」，避免旁人瞄到</span></label></div>
-        <ul class="facts">
-          <li>群組資料彼此隔離：只有該群組的成員看得到該群組的內容。</li>
-          <li>個人空間只有你看得到；群組內標示「只有我」的行程、待辦與資料卡，管理員也看不到。</li>
+        <div class="check-field"><input type="checkbox" id="mask" data-change="mask" ${prefs.maskSensitive ? raw('checked') : ''}><label for="mask">「敏感」的資料卡先遮起來<span class="hint">需要時再點「顯示」，避免旁人瞄到</span></label></div>
+        <details class="sub-fold" data-keep="set-priv"><summary>誰看得到我的資料？${icon('chevronD', { size: 16 })}</summary><ul class="facts">
+          <li>群組的內容只有群組成員看得到；個人空間只有你看得到。</li>
+          <li>標示「只有我」的行程、待辦與資料卡，管理員也看不到。</li>
           ${cloud ? html`<li>資料存放在 Supabase 雲端資料庫（東京機房），傳輸全程 HTTPS 加密。誰能看、誰能改由<strong>資料庫的權限規則</strong>檢查，不是只靠畫面隱藏；附件存在私人儲存空間，只有群組成員能透過短時效連結開啟。</li>
-          <li>為了讓 App 打開時馬上看得到內容，這台裝置會保留一份<strong>最近一次從雲端讀到的資料</strong>（不含附件），打開後會立刻向雲端更新。按「登出」時會一併刪除。</li>` : html`<li>示範版的權限檢查在瀏覽器端執行，資料沒有加密。正式上線需要伺服器端驗證與加密儲存。</li>`}
-        </ul>
+          <li>為了讓 App 打開時馬上看得到內容，這台裝置會保留一份<strong>最近一次從雲端讀到的資料</strong>（不含附件），打開後會立刻向雲端更新。按「登出」時會一併刪除。</li>` : html`<li>示範版的資料存在瀏覽器裡，沒有加密。</li>`}
+        </ul></details>
       </section>
 
       <section class="card" aria-labelledby="s-data">
-        <h2 id="s-data">資料管理</h2>
-        <p class="muted small">${cloud ? `這台裝置目前載入的資料約 ${kb} KB（不含附件）。` : `本機資料大小約 ${kb} KB（瀏覽器上限通常約 5 MB，附件會佔用較多空間）。`}</p>
+        <h2 id="s-data">資料</h2>
+        ${cloud ? '' : html`<p class="muted small">目前用了約 ${kb} KB，瀏覽器通常可以存 5 MB。</p>`}
         <div class="data-actions">
-          <div><strong>匯出我的資料</strong><p class="muted small">下載 JSON 檔，只包含目前身分看得到的資料。若所在環境不允許下載（例如嵌入的網頁），請改用複製。</p><div class="btn-pair"><button type="button" class="btn btn-secondary btn-sm" data-action="export">${icon('download', { size: 16 })} 匯出 JSON</button><button type="button" class="btn btn-ghost btn-sm" data-action="export-copy">複製 JSON</button></div></div>
+          <div><strong>匯出我的資料</strong><p class="muted small">下載一份備份檔（JSON），包含你看得到的所有內容。</p><div class="btn-pair"><button type="button" class="btn btn-secondary btn-sm" data-action="export">${icon('download', { size: 16 })} 下載</button><button type="button" class="btn btn-ghost btn-sm" data-action="export-copy">複製</button></div></div>
           ${demo ? html`<div><strong>重設示範資料</strong><p class="muted small">清除所有變更，回到初始示範內容。</p><button type="button" class="btn btn-ghost btn-sm" data-action="reset-demo">重設示範資料</button></div>` : ''}
-          ${cloud ? html`<div><strong>登出這台裝置</strong><p class="muted small">帳號沒有密碼：如果沒有在其他裝置登入，登出後<strong>這個帳號就回不來了</strong>。群組裡會留下你的名字與你新增的內容。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="sign-out">登出</button></div>` : html`<div><strong>刪除所有本機資料</strong><p class="muted small">清空這個瀏覽器中的所有資料並回到歡迎畫面。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="wipe">${icon('trash', { size: 16 })} 刪除所有資料</button></div>`}
+          ${cloud ? html`<div><strong>登出這台裝置</strong><p class="muted small">沒有在其他裝置登入的話，登出後<strong>這個帳號就回不來了</strong>。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="sign-out">登出</button></div>` : html`<div><strong>刪除所有本機資料</strong><p class="muted small">清空這個瀏覽器中的所有資料並回到歡迎畫面。</p><button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-action="wipe">${icon('trash', { size: 16 })} 刪除所有資料</button></div>`}
         </div>
-        <details class="dev-tools"><summary>測試工具</summary>
+        ${demo ? html`<details class="dev-tools" data-keep="set-dev"><summary>測試工具</summary>
           <div class="check-field"><input type="checkbox" id="simfail" data-change="simfail" ${repo.store.simulateFailure ? raw('checked') : ''}><label for="simfail">模擬儲存失敗<span class="hint">開啟後所有儲存都會失敗，用來檢查錯誤提示與重試流程。重新整理頁面後自動關閉。</span></label></div>
-        </details>
+        </details>` : ''}
       </section>
 
-      <section class="card" aria-labelledby="s-about" id="about">
-        <h2 id="s-about">關於這個版本與限制</h2>
-        <ul class="facts">
+      ${foldCard('set-about', '關於', html`<ul class="facts">
           ${cloud ? html`<li>你正在使用<strong>雲端同步版</strong>：資料存在雲端，群組成員之間會即時同步；離線時的變更會在恢復連線後自動送出（右上角會顯示同步狀態）。</li>
           <li>換手機或電腦：在「設定 › 在其他裝置登入」產生 10 分鐘有效、只能用一次的連結或 QR code。</li>
           <li>手機通知：記帳提醒、下週安排與行程提醒（在「提醒與通知」開啟）。家人新增內容時的即時推播還沒有。</li>
           <li>還沒有：刪除帳號。邀請是用連結，App 不會替你寄出 Email 或簡訊。</li>`
           : html`<li>「一起生活」目前是<strong>單機示範版</strong>：可完整操作，資料會在重新整理後保留，但只存在這個瀏覽器。</li>
           <li>沒有真正的登入、跨裝置同步、邀請寄送、Email／推播通知或雲端附件儲存。</li>`}
-          <li>結算只做記錄，<strong>不會發起任何轉帳或扣款</strong>。外幣匯率需手動輸入。</li>
-          <li>重複行程的參與回覆套用於整個系列；每月重複遇到沒有該日期的月份（如 31 號）會略過。</li>
-        </ul>
-      </section>
+          <li>結算只做記錄，<strong>不會真的轉帳</strong>。外幣要自己輸入匯率，統計時換算成新台幣。</li>
+          <li>日期與時間都是台北時間。每月重複的行程遇到沒有那一天的月份（例如 31 號）會跳過。</li>
+        </ul>`)}
     </div>`;
 }
 
@@ -247,11 +248,11 @@ export const actions = {
     a.download = `一起生活-匯出-${ctx.today}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toast('已嘗試下載匯出檔；如果沒有出現檔案，請改用「複製 JSON」', { type: 'info' });
+    toast('已開始下載。沒看到檔案的話，請改按「複製」', { type: 'info' });
   },
   'export-copy': async (el, ctx) => {
     const text = JSON.stringify(ctx.repo.exportMyData(), null, 2);
-    try { await navigator.clipboard.writeText(text); toast(`已複製 JSON（約 ${Math.ceil(text.length / 1024)} KB）到剪貼簿`); }
+    try { await navigator.clipboard.writeText(text); toast(`已複製（約 ${Math.ceil(text.length / 1024)} KB）`); }
     catch { toast('這個環境不允許自動複製', { type: 'error' }); }
   },
   'reset-demo': async (el, ctx) => {

@@ -23,13 +23,35 @@ export function hasCloudSession() {
   try { return !!localStorage.getItem(AUTH_KEY); } catch { return false; }
 }
 
+// 更新登入憑證失敗時，登入元件只把 500～504、520～530 當成「雲端暫時故障」；其他錯誤（用量超過 402、被防火牆擋 403、
+// 太頻繁 429、專案暫停 540…）它都會直接刪掉這台裝置的登入資料，免密碼帳號就再也回不來了。
+// 所以只有雲端明確說「這個登入已經失效」時才原樣交給它，其他一律改成 503，稍後會再試。
+const LOGIN_DEAD = /^(refresh_token_not_found|refresh_token_already_used|session_not_found|session_expired|user_not_found|user_banned)$/;
+async function cloudFetch(input, init) {
+  const res = await fetch(input, init);
+  if (res.ok || !/\/auth\/v1\/token\b/.test(typeof input === 'string' ? input : input?.url || String(input))) return res;
+  const body = await res.clone().json().catch(() => null) || {};
+  const dead = res.status < 500 && ([body.code, body.error_code].some((c) => LOGIN_DEAD.test(c)) || /invalid refresh token/i.test(`${body.msg || ''} ${body.message || ''} ${body.error_description || ''}`));
+  return dead ? res : new Response(JSON.stringify({ message: `temporary (${res.status})` }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+}
+
 let clientPromise = null;
 export function getClient() {
   // 網址要直接寫在 import() 裡：發布時建置程式會把它換成打包好的同版本元件（不再從外部 CDN 下載）
   clientPromise ||= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm').then(({ createClient }) => createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: AUTH_KEY },
+    global: { fetch: cloudFetch },
   })).catch((e) => { clientPromise = null; throw new CloudError('無法載入雲端連線元件，請確認網路後再試', { cause: e }); });
   return clientPromise;
+}
+
+// 更新登入憑證失敗後，登入元件有 60 秒會直接回報上次的失敗、不真的重試。
+// 使用者按了「同步」或網路剛恢復時先解除，才不會按了沒反應（欄位是元件內部的，換版本後若不存在就略過）
+async function allowRefreshNow() {
+  try {
+    const { auth } = await getClient();
+    if ('lastRefreshFailure' in auth) auth.lastRefreshFailure = null;
+  } catch { /* 連線元件還沒載入 */ }
 }
 
 // 網路不通或雲端暫時故障，導致無法確認登入狀態（不是「已登出」）
@@ -396,7 +418,11 @@ export function createCloudStore(initial, { stale = false } = {}) {
     onStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     set onRevert(fn) { handlers.onRevert = fn; },
     set onError(fn) { handlers.onError = fn; },
-    retry() { if (queue.length) pump(); else api.refresh(); },
+    // now：使用者按了「同步」、或剛恢復連線，要馬上重試；平常每 20 秒的自動重試不用
+    async retry({ now = false } = {}) {
+      if (now) await allowRefreshNow();
+      if (queue.length) pump(); else api.refresh();
+    },
     // 從雲端重新載入；有尚未送出的變更時先不覆蓋（避免畫面上的修改消失）
     async refresh({ force = false } = {}) {
       if (!force && (queue.length || running)) return 'busy';
@@ -429,8 +455,11 @@ export async function subscribeRealtime(store) {
   const later = () => { clearTimeout(timer); timer = setTimeout(async () => { if ((await store.refresh()) === 'busy') later(); }, 600); };
   const channel = sb.channel('yiqi-sync').on('postgres_changes', { event: '*', schema: 'public' }, later);
   channel.subscribe();
-  window.addEventListener('online', () => store.retry());
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') later(); });
+  window.addEventListener('online', () => store.retry({ now: true }));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (store.status.state === 'offline') store.retry({ now: true }); else later();
+  });
   setInterval(() => { if (store.status.state === 'offline') store.retry(); }, 20000);
   return channel;
 }

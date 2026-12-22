@@ -1,7 +1,7 @@
 // 一起生活：發布用打包（esbuild）
 //
 // 用法（在 tools/ 資料夾）：npm install && node build.mjs
-// - js/ui/app.js → assets/app-[雜湊].js（壓縮、分割）；supabase-js 改用 npm 套件打包，不從外部 CDN 下載
+// - js/ui/app.js → assets/app-[雜湊].js（壓縮、分割）；supabase-js、QR code 改用 npm 套件打包，不從外部 CDN 下載
 // - css/styles.css → assets/styles-[雜湊].css（自動補上 iPhone Safari 需要的前綴）
 // - 更新 index.html 引用的檔名；產生 sw.js（離線用的 Service Worker）
 // - assets/ 只保留這次與上一次打包的檔案（讓還開著舊版的手機不會讀不到檔案），更舊的刪掉
@@ -15,17 +15,18 @@ import { fileURLToPath } from 'node:url';
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(toolsDir, '..');
 const require = createRequire(import.meta.url);
-const SUPABASE_CDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@([\d.]+)\/\+esm$/;
+const CDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/((?:@[^/]+\/)?[^/@]+)@([\d.]+)\/\+esm$/;
 
 const cdnToNpm = {
   name: 'cdn-to-npm',
   setup(b) {
     b.onResolve({ filter: /^https:\/\/cdn\.jsdelivr\.net\// }, async (args) => {
-      const m = SUPABASE_CDN.exec(args.path);
-      if (!m) return { path: args.path, external: true }; // 其他 CDN 元件（QR code）維持需要時才下載
-      const pkg = require('@supabase/supabase-js/package.json');
-      if (pkg.version !== m[1]) throw new Error(`supabase-js 版本不符：程式要 ${m[1]}，tools/ 安裝的是 ${pkg.version}`);
-      const r = await b.resolve('@supabase/supabase-js', { kind: args.kind, resolveDir: toolsDir }); // 依 exports 選 ESM 版本
+      const m = CDN.exec(args.path);
+      if (!m) throw new Error(`看不懂這個外部元件的網址：${args.path}`);
+      const [, name, version] = m;
+      const pkg = require(`${name}/package.json`);
+      if (pkg.version !== version) throw new Error(`${name} 版本不符：程式要 ${version}，tools/ 安裝的是 ${pkg.version}`);
+      const r = await b.resolve(name, { kind: args.kind, resolveDir: toolsDir }); // 依 exports 選 ESM 版本
       return r.errors.length ? { errors: r.errors } : { path: r.path };
     });
     // 原始碼的 import 帶有 ?v=版本號（不打包直接執行時用來避開快取），打包時去掉
@@ -48,12 +49,15 @@ const outputs = Object.entries(result.metafile.outputs).map(([f, o]) => ({ file:
 const app = outputs.find((o) => o.entryPoint?.endsWith('js/ui/app.js'));
 const css = outputs.find((o) => o.file.startsWith('styles-') && o.file.endsWith('.css'));
 const chunks = outputs.filter((o) => o.file.startsWith('chunk-') && o.file.endsWith('.js')).map((o) => o.file);
+// 只有按下「在其他裝置登入」才用得到的 QR code：不放進一開始的預載，但照樣存進手機（離線清單）
+const lazy = new Set(outputs.filter((o) => Object.keys(o.inputs).some((f) => f.includes('/qrcode-generator/'))).map((o) => o.file));
+const preload = chunks.filter((f) => !lazy.has(f));
 
-// index.html：換成這次的檔名；chunk 都先預載（supabase 是動態載入，但雲端模式一打開就要用）
+// index.html：換成這次的檔名；其他 chunk 都先預載（supabase 是動態載入，但雲端模式一打開就要用）
 let index = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
 const swap = (re, to) => { if (!re.test(index)) throw new Error(`index.html 找不到 ${re}`); index = index.replace(re, to); };
 swap(/<link rel="stylesheet" href="assets\/styles-[^"]+\.css">/, `<link rel="stylesheet" href="assets/${css.file}">`);
-swap(/(\s*<link rel="modulepreload" href="assets\/[^"]+">)+/, chunks.map((f) => `\n  <link rel="modulepreload" href="assets/${f}">`).join(''));
+swap(/(\s*<link rel="modulepreload" href="assets\/[^"]+">)+/, preload.map((f) => `\n  <link rel="modulepreload" href="assets/${f}">`).join(''));
 swap(/<script type="module" src="assets\/app-[^"]+\.js"><\/script>/, `<script type="module" src="assets/${app.file}"></script>`);
 fs.writeFileSync(path.join(site, 'index.html'), index);
 

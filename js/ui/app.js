@@ -1,12 +1,13 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
 import { html, render as toHTML } from '../lib/html.js?v=fbe633cf92';
 import { fmtDate, fmtDateTime, monthOf, relativeDay } from '../lib/dates.js?v=fbe633cf92';
+import { inAppName, isIOS, isStandalone, riskyPlace } from '../lib/env.js?v=fbe633cf92';
 import { createRepo } from '../data/repo.js?v=fbe633cf92';
 import { createStore, MemoryStorage } from '../data/store.js?v=fbe633cf92';
 import { buildSeed } from '../data/seed.js?v=fbe633cf92';
 import { colorValue, PURPOSES } from '../data/model.js?v=fbe633cf92';
 import { icon } from './icons.js?v=fbe633cf92';
-import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs, hasUnsavedDialog } from './core.js?v=fbe633cf92';
+import { toast, openDialog, confirmDialog, attempt, avatar, empty, field, errorMessage, closeAllDialogs, closeTopDialog, hasUnsavedDialog } from './core.js?v=fbe633cf92';
 import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
 } from './forms.js?v=fbe633cf92';
@@ -71,12 +72,13 @@ async function pickStore() {
   }
   return createStore({ storage: pickStorage() });
 }
+const SEEN = { seen: true }; // 網址紀錄的標記：用來分辨「返回」和「點連結」
 // 換裝置登入連結：#/device/<一次性代碼>
 // 這台裝置還沒有雲端帳號時，直接登入；已經有帳號時，等畫面出來後先詢問（避免不小心換掉目前的帳號）
 let deviceToken = (/^#\/?device\/([0-9a-f]{64})$/i.exec(location.hash) || [])[1]?.toLowerCase() || null;
 let deviceResult = null; // { ok: true } 或 { error }
 if (deviceToken) {
-  history.replaceState(null, '', `${location.pathname}#/overview`); // 代碼不留在網址列
+  history.replaceState(SEEN, '', `${location.pathname}#/overview`); // 代碼不留在網址列
   if (cloud.cloudConfigured() && !cloud.hasCloudSession()) {
     document.getElementById('app').innerHTML = '<p style="padding:24px">正在登入你的帳號…</p>';
     try { await cloud.redeemLoginLink(deviceToken); deviceResult = { ok: true }; } catch (e) { deviceResult = { error: e }; }
@@ -192,23 +194,38 @@ function inviteCard() {
   return html`<div class="ob-invite" role="note"><span class="ob-invite-icon" aria-hidden="true">${p.group_icon}</span><span><strong>你被邀請加入「${p.group_name}」</strong><br><small>目前 ${p.member_count} 位成員。輸入你的稱呼建立帳號後，就會自動加入。</small></span></div>`;
 }
 
+// 在 LINE、Facebook 裡面打開：這裡建立的帳號只留在那個 App 裡，先請使用者換到手機的瀏覽器
+function inAppNotice() {
+  const app = inAppName();
+  if (!app) return '';
+  const here = ui.invite ? `#/join/${ui.invite.token}` : ''; // 從邀請連結來的：換瀏覽器後仍要看得到邀請
+  return html`<div class="notice warn-notice"><p>你正在 <strong>${app}</strong> 裡面打開。在這裡建立的帳號，之後用 Safari 或 Chrome 會找不到。</p>
+    ${app === 'LINE' ? html`<a class="btn btn-primary" href="${location.pathname}?openExternalBrowser=1${here}">改用手機的瀏覽器打開</a><p class="small">沒有反應的話，請按畫面角落的選單，選用瀏覽器打開。</p>`
+      : html`<p>請按畫面角落的選單，選<strong>用瀏覽器打開</strong>，再建立帳號。</p>`}</div>`;
+}
+
 function cloudOnboarding() {
   const joining = ui.invite?.preview;
+  // 剛放到 iPhone 主畫面的 App 是空的：多半是要把原本的帳號搬過來，所以先放「貼上登入連結」
+  const moved = !joining && isIOS() && isStandalone();
+  const login = html`<div class="ob-login ${moved ? 'ob-first' : ''}"><strong>已經有帳號了？</strong><button type="button" class="btn ${moved ? 'btn-primary' : 'btn-secondary'}" data-action="paste-login">${icon('link', { size: 16 })} 貼上登入連結</button>
+        <p class="muted small">${moved ? '把複製好的連結貼上，就會回到原本的帳號。' : '在已登入的裝置打開「設定 › 在其他裝置登入」，複製連結後貼到這裡。'}</p></div>`;
   return html`<main class="onboard" id="main">
     <div class="ob-card">
       <div class="brand big"><span class="brand-mark" aria-hidden="true">一</span>一起生活</div>
       <h1>${joining ? '歡迎加入！' : '和家人、伴侶、室友一起管理生活'}</h1>
       ${inviteCard()}
-      ${joining ? '' : html`<p class="lead">共享行事曆、記帳分攤、預算、待辦家務、採買清單與重要資料。每個群組的資料彼此獨立，個人空間只有你看得到。</p>
+      ${inAppNotice()}
+      ${moved ? login : ''}
+      ${joining || moved ? '' : html`<p class="lead">共享行事曆、記帳分攤、預算、待辦家務、採買清單與重要資料。每個群組的資料彼此獨立，個人空間只有你看得到。</p>
       <ul class="ob-points"><li>📅 行程與參與回覆</li><li>💰 分攤與結算建議</li><li>🎯 預算與月度回顧</li><li>🧹 家務輪值與採買</li></ul>`}
       <form class="ob-blank ob-primary" data-form="start-cloud" novalidate>
-        <h2>${joining ? '建立帳號並加入' : '建立我的帳號'}</h2>
+        <h2>${joining ? '建立帳號並加入' : moved ? '還沒有帳號' : '建立我的帳號'}</h2>
         ${field({ label: '你的稱呼（其他成員會看到）', name: 'name', required: true, placeholder: '例如：小安', attrs: 'maxlength="20" autocomplete="nickname"' })}
-        <button type="submit" class="btn btn-primary btn-lg">${joining ? `建立帳號並加入「${ui.invite.preview.group_name}」` : '建立帳號，開始使用'}</button>
+        <button type="submit" class="btn ${moved ? 'btn-secondary' : 'btn-primary btn-lg'}">${joining ? `建立帳號並加入「${ui.invite.preview.group_name}」` : '建立帳號，開始使用'}</button>
         <p class="muted small">不需要 Email 或密碼。資料存在雲端，群組成員之間會即時同步。</p>
       </form>
-      ${joining ? '' : html`<div class="ob-login"><strong>已經有帳號了？</strong><button type="button" class="btn btn-secondary" data-action="paste-login">${icon('link', { size: 16 })} 貼上登入連結</button>
-        <p class="muted small">在已登入的裝置打開「設定 › 在其他裝置登入」，複製連結後貼到這裡。</p></div>`}
+      ${joining || moved ? '' : login}
       <div class="ob-honest" role="note"><strong>請先知道：</strong>帳號記在<strong>這個瀏覽器</strong>裡，清除瀏覽器資料或用無痕模式就會回不來。換裝置時，到「設定 › 在其他裝置登入」。</div>
       ${storageWarning ? html`<p class="notice">${storageWarning}</p>` : ''}
       <details class="ob-more"><summary>只想先試試看？</summary>
@@ -346,13 +363,13 @@ function onRoute() {
   if (parts[0] === 'join' && cloud.cloudConfigured() && CLOUD_TOKEN.test(parts[1] || '')) {
     const token = parts[1].toLowerCase();
     if (isCloud() && repo.isReady()) {
-      history.replaceState(null, '', '#/groups');
+      history.replaceState(SEEN, '', '#/groups');
       ui.route = 'groups';
       renderNow();
       groups.openCloudJoin(ctx, token);
     } else if (!repo.isReady()) {
       // 還沒有帳號：留在歡迎畫面，先顯示邀請內容，建立帳號後自動加入
-      history.replaceState(null, '', '#/overview');
+      history.replaceState(SEEN, '', '#/overview');
       ui.invite = { token, loading: true };
       renderNow();
       cloud.previewInvite(token)
@@ -360,7 +377,7 @@ function onRoute() {
         .catch((e) => { ui.invite = { token, error: errorMessage(e) }; })
         .finally(scheduleRender);
     } else {
-      history.replaceState(null, '', '#/overview');
+      history.replaceState(SEEN, '', '#/overview');
       ui.route = 'overview';
       renderNow();
       toast('你目前在示範或本機模式，無法使用雲端邀請連結。請到「設定」離開示範模式後，再打開一次連結。', { type: 'info', duration: 10000 });
@@ -369,7 +386,7 @@ function onRoute() {
   }
   if (parts[0] === 'join') {
     const code = (parts[1] || '').toUpperCase();
-    history.replaceState(null, '', '#/groups');
+    history.replaceState(SEEN, '', '#/groups');
     ui.route = 'groups';
     renderNow();
     if (repo.isReady()) groups.openJoin(ctx, code);
@@ -378,12 +395,13 @@ function onRoute() {
   }
   if (parts[0] === 'add' || parts[0] === 'event') {
     const link = parseNotifLink(location.href);
-    history.replaceState(null, '', '#/overview');
+    history.replaceState(SEEN, '', '#/overview');
     ui.route = 'overview';
     renderNow();
     setTimeout(() => openFromNotification(link), 0);
     return;
   }
+  history.replaceState(SEEN, '');
   ui.route = VIEWS[parts[0]] ? parts[0] : 'overview';
   renderNow();
   window.scrollTo(0, 0);
@@ -477,7 +495,7 @@ function openFromNotification(link) {
   if (hasUnsavedDialog()) return; // 表單填到一半：不蓋掉，只把 App 叫到前面
   closeAllDialogs();
   if (ui.route !== 'overview' || location.hash !== '#/overview') {
-    history.replaceState(null, '', '#/overview');
+    history.replaceState(SEEN, '', '#/overview');
     ui.route = 'overview';
     renderNow();
   }
@@ -540,11 +558,13 @@ const GLOBAL_ACTIONS = {
   'sync-retry': () => {
     if (!isCloud()) return;
     const st = store.status.state;
-    store.retry();
+    store.retry({ now: true });
     if (st === 'synced') toast('正在重新載入雲端資料…', { type: 'info', duration: 2000 });
   },
   'reload-page': () => location.reload(),
   'paste-login': () => openPasteLogin(),
+  'keep-account': () => settings.openDeviceLink(ctx, riskyPlace()),
+  'keep-later': () => { overview.keepLater(); scheduleRender(); },
 };
 const GLOBAL_FORMS = {
   'start-cloud': async (form) => {
@@ -599,12 +619,31 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   try { fn(el, ctx, e); } catch (err) { toast(errorMessage(err), { type: 'error' }); }
 });
+// 在月曆上左右滑：換月（週檢視換週）。從螢幕邊緣開始滑的是手機的「返回」，不處理
+let swipe = null;
+document.addEventListener('touchstart', (e) => {
+  const t = e.touches[0];
+  swipe = e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24 && e.target.closest?.('.month-grid, .week-grid')
+    ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (!swipe) return;
+  const dx = e.changedTouches[0].clientX - swipe.x;
+  const dy = e.changedTouches[0].clientY - swipe.y;
+  const quick = Date.now() - swipe.at < 700;
+  swipe = null;
+  if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) document.querySelector(`[data-action="cal-nav"][data-d="${dx < 0 ? 1 : -1}"]`)?.click();
+}, { passive: true });
+
 // 篩選面板：點到外面或按 Esc 就收起來
 const closePops = (keep) => document.querySelectorAll('details.pop[open]').forEach((d) => { if (!keep || !d.contains(keep)) d.open = false; });
 document.addEventListener('click', (e) => closePops(e.target));
 document.addEventListener('keydown', (e) => {
-  const pop = e.key === 'Escape' && document.querySelector('details.pop[open]');
-  if (pop) { closePops(); pop.querySelector('summary').focus(); }
+  const pop = document.querySelector('details.pop[open]');
+  if (!pop) return;
+  if (e.key === 'Escape') { closePops(); pop.querySelector('summary').focus(); }
+  // 找帳目：按鍵盤上的「搜尋」後收起面板和鍵盤，直接看結果（注音選字時按的 Enter 不算）
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.matches('.pop input')) { e.target.blur(); closePops(); }
 });
 document.addEventListener('change', (e) => {
   const el = e.target.closest('[data-change]');
@@ -639,7 +678,16 @@ function checkReminders() {
 
 // ───────── 啟動 ─────────
 repo.subscribe(scheduleRender);
-window.addEventListener('hashchange', onRoute);
+// 返回（Android 返回鍵、iPhone 從左邊緣往右滑）：有視窗開著時只關掉視窗、留在原頁，填到一半會先問。
+// 去過的頁面都帶有 SEEN 標記，帶著標記回來的就是「返回」，沒有標記的是點了連結
+let goingBack = false;
+window.addEventListener('popstate', (e) => { goingBack = !!e.state?.seen; });
+window.addEventListener('hashchange', () => {
+  if (goingBack && closeTopDialog()) { history.pushState(SEEN, '', `#/${ui.route}`); return; }
+  onRoute();
+});
+// 重新整理或關掉分頁前先提醒：表單填到一半，或有變更還沒送到雲端
+window.addEventListener('beforeunload', (e) => { if ((isCloud() && store.hasPending) || hasUnsavedDialog()) { e.preventDefault(); e.returnValue = ''; } });
 if (isCloud()) {
   store.onStatus(updateSyncPill);
   store.onRevert = () => repo.reloadFromStore();
@@ -649,7 +697,6 @@ if (isCloud()) {
     toast(`${what}沒有存進雲端：${e.message.replace(/。$/, '')}。畫面已還原成雲端上的資料，其他內容不受影響。`, { type: 'error', duration: 12000 });
   };
   cloud.subscribeRealtime(store).catch(() => { /* 即時同步失敗時，仍可手動點同步狀態重新載入 */ });
-  window.addEventListener('beforeunload', (e) => { if (store.hasPending) { e.preventDefault(); e.returnValue = ''; } });
   const open = session.get(OPEN_SPACE_KEY);
   session.remove(OPEN_SPACE_KEY);
   if (open) { try { repo.getSpace(open); ui.spaceId = open; repo.rememberSpace(open); setTimeout(() => toast(`已加入「${repo.getSpace(open).name}」`), 300); } catch { /* 群組不存在就留在預設空間 */ } }
@@ -692,11 +739,12 @@ if (session.get(LOGIN_OK_KEY) && repo.isReady()) { session.remove(LOGIN_OK_KEY);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', scheduleRender);
 // 每次打開 App 都從「總覽」開始（邀請連結除外）。加到主畫面時存下的頁面（例如設定頁）不影響；打開後在 App 裡切換頁面照常
 const startLink = parseNotifLink(location.href); // 點通知打開 App 時帶的畫面
-if (!/^#\/?join\//.test(location.hash)) history.replaceState(null, '', `${location.pathname}${location.search}#/overview`);
+// （網址裡的 ?openExternalBrowser=1 只給 LINE 看，打開後就拿掉）
+history.replaceState(SEEN, '', `${location.pathname}${/^#\/?join\//.test(location.hash) ? location.hash : '#/overview'}`);
 // 歡迎畫面重新整理後，仍記得剛才打開的邀請連結
 if (!repo.isReady() && !/^#\/?join\//.test(location.hash)) {
   const saved = session.get(INVITE_KEY);
-  if (saved && CLOUD_TOKEN.test(saved)) history.replaceState(null, '', `#/join/${saved}`);
+  if (saved && CLOUD_TOKEN.test(saved)) history.replaceState(SEEN, '', `#/join/${saved}`);
 }
 if (/^#\/?join\/[0-9a-f]{64}$/i.test(location.hash) && !repo.isReady()) session.set(INVITE_KEY, location.hash.split('/').pop());
 // iPhone／Android 的主畫面 App 切到背景後，再點開常常不會重新載入，只是從背景叫回來。
@@ -747,6 +795,8 @@ if (isCloud() && repo.isReady()) {
   const uid = repo.currentUser().id;
   setTimeout(() => push.syncPush(uid).catch(() => { /* 離線時下次再試 */ }).finally(() => { if (ui.route === 'settings') scheduleRender(); }), 2000);
 }
+// 免密碼帳號只存在瀏覽器裡：請瀏覽器長期保留，手機空間不足時不要自動清掉（Firefox 會跳出詢問視窗，就不主動要求）
+if (isCloud() && repo.isReady() && !/Firefox/.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => { /* 不支援就算了 */ });
 // 離線也能打開 App：把 App 本身（不含資料）存在手機上。只在正式網址（https）或本機測試時啟用
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   const registerSW = () => navigator.serviceWorker.register('./sw.js').catch(() => { /* 不支援或被封鎖時照常使用 */ });
