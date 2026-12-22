@@ -319,7 +319,7 @@ import{b as yt}from"./chunk-QH3SRDGB.js";var ea=class{constructor(t){this.value=
         <div class="card-head"><h2 id="bl-h">每個人的狀況</h2></div>
         <ul class="bal-list">${s.map(p=>o`<li>
           <span class="bal-who">${We(t.getUser(p.userId),u.has(p.userId)?"":"（已離開）")}
-            <small class="muted"><span>已付 ${z(p.paid)}</span><span>應分攤 ${z(p.share)}</span></small></span>
+            <small class="muted"><span>已付 ${z(p.paid)}</span><span>應分攤 ${z(p.share)}</span>${p.settledSent?o`<span>已還 ${z(p.settledSent)}</span>`:""}${p.settledReceived?o`<span>已收回 ${z(p.settledReceived)}</span>`:""}</small></span>
           <span class="bal ${p.net>0?"pos":p.net<0?"neg":""}">${p.net>0?`應收 ${z(p.net)}`:p.net<0?`應付 ${z(-p.net)}`:"✓ 已結清"}</span></li>`)}</ul>
       </section>
     </div>

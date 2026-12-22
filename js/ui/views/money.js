@@ -105,7 +105,7 @@ function settleTab(ctx) {
         <div class="card-head"><h2 id="bl-h">每個人的狀況</h2></div>
         <ul class="bal-list">${balances.map((b) => html`<li>
           <span class="bal-who">${person(repo.getUser(b.userId), memberSet.has(b.userId) ? '' : '（已離開）')}
-            <small class="muted"><span>已付 ${formatMoney(b.paid)}</span><span>應分攤 ${formatMoney(b.share)}</span></small></span>
+            <small class="muted"><span>已付 ${formatMoney(b.paid)}</span><span>應分攤 ${formatMoney(b.share)}</span>${b.settledSent ? html`<span>已還 ${formatMoney(b.settledSent)}</span>` : ''}${b.settledReceived ? html`<span>已收回 ${formatMoney(b.settledReceived)}</span>` : ''}</small></span>
           <span class="bal ${b.net > 0 ? 'pos' : b.net < 0 ? 'neg' : ''}">${b.net > 0 ? `應收 ${formatMoney(b.net)}` : b.net < 0 ? `應付 ${formatMoney(-b.net)}` : '✓ 已結清'}</span></li>`)}</ul>
       </section>
     </div>
