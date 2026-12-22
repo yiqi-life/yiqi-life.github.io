@@ -8,10 +8,10 @@
 // - 雲端資料（Supabase）與其他網站：完全不經過這裡，照常連線
 //
 // 另外負責手機推播通知：收到通知時顯示出來，點通知時打開 App 對應的畫面（新增記帳、行程…）
-const VERSION = "6c2371cb9f";
+const VERSION = "f37ee84ae8";
 const CACHE = `yiqi-app-${VERSION}`;
-const PRECACHE = ["./","manifest.webmanifest","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","assets/app-44ID77UP.js","assets/styles-6BHCK66F.css","assets/chunk-QAP4CT3P.js","assets/chunk-DTHTSKHG.js","assets/chunk-QH3SRDGB.js"];
-const APP_SCRIPT = "assets/app-44ID77UP.js"; // 這一版的主程式，用來確認存到的首頁就是這一版
+const PRECACHE = ["./","manifest.webmanifest","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","assets/app-XXJMTFZY.js","assets/styles-SZL6FVQ6.css","assets/chunk-QAP4CT3P.js","assets/chunk-DTHTSKHG.js","assets/chunk-QH3SRDGB.js"];
+const APP_SCRIPT = "assets/app-XXJMTFZY.js"; // 這一版的主程式，用來確認存到的首頁就是這一版
 const NAV_TIMEOUT_MS = 3000;
 const SCOPE = new URL(self.registration.scope);
 const INDEX = new URL('./', SCOPE).href;

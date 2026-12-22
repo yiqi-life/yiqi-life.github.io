@@ -355,6 +355,8 @@ section + section > .date-head { margin-top: 14px; }
 .tx-icon { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); display: grid; place-items: center; flex: none; font-size: 18px; }
 .tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tx-title { font-weight: 600; overflow-wrap: anywhere; }
+/* 清單上的名稱最多兩行，太長的點進去看全名 */
+.ev-title, .task-title, .tx-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tx-meta { font-size: 12px; color: var(--muted); }
 .tx-amt { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; display: flex; flex-direction: column; white-space: nowrap; }
 .tx-amt small { font-weight: 400; color: var(--muted); font-size: 11px; }

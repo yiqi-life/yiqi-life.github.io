@@ -7,7 +7,7 @@ import { FREQ_LABEL } from '../data/recurrence.js?v=fbe633cf92';
 import { attachmentUrl } from '../data/cloud.js?v=fbe633cf92';
 import { guessCategoryName } from '../lib/quick-parse.js?v=fbe633cf92';
 import {
-  RSVP, REMINDERS, reminderLabel, PRIORITY, TASK_REPEAT, VISIBILITY, INFO_TYPES, LINK_TYPES, GROUP_ICONS, GROUP_COLORS, PURPOSES, colorValue,
+  RSVP, REMINDERS, reminderLabel, PRIORITY, TASK_REPEAT, VISIBILITY, INFO_TYPES, LINK_TYPES, GROUP_ICONS, GROUP_COLORS, PURPOSES,
 } from '../data/model.js?v=fbe633cf92';
 import {
   openDialog, confirmDialog, chooseDialog, toast, field, textarea, select, checkbox, radios, segments, avatar, person, badge, attempt, errorMessage, moreOptions,

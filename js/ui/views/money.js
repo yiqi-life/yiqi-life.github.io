@@ -1,4 +1,4 @@
-import { html, raw } from '../../lib/html.js?v=fbe633cf92';
+import { html } from '../../lib/html.js?v=fbe633cf92';
 import { addMonthStr, fmtMonth, fmtDateTime, monthOf } from '../../lib/dates.js?v=fbe633cf92';
 import { formatMoney, toInputString } from '../../lib/money.js?v=fbe633cf92';
 import { icon } from '../icons.js?v=fbe633cf92';

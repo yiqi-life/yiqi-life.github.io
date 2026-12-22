@@ -279,6 +279,7 @@ let pending = false;
 function scheduleRender() { if (!pending) { pending = true; queueMicrotask(() => { pending = false; renderNow(); }); } }
 
 const THEME_KEY = 'yiqi-theme'; // index.html 會先讀這個，打開 App 時才不會先閃一下白色
+const lastTheme = () => { try { return localStorage.getItem(THEME_KEY) || 'light'; } catch { return 'light'; } };
 function applyTheme(theme) {
   const root = document.documentElement;
   try { if (localStorage.getItem(THEME_KEY) !== theme) localStorage.setItem(THEME_KEY, theme); } catch { /* 不能存就算了 */ }
@@ -317,7 +318,7 @@ function renderNow() {
   const typing = focusSel && active.matches('input:not([type=checkbox]):not([type=radio]), textarea') ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
   if (bootError) { root.innerHTML = toHTML(cloudErrorScreen(bootError)); return; }
   if (repo.loadError) { root.innerHTML = toHTML(errorScreen(repo.loadError)); return; }
-  if (!repo.isReady()) { applyTheme('light'); root.innerHTML = toHTML(onboarding()); document.title = '歡迎・一起生活'; return; }
+  if (!repo.isReady()) { applyTheme(lastTheme()); root.innerHTML = toHTML(onboarding()); document.title = '歡迎・一起生活'; return; }
   try { if (!ui.spaceId) throw new Error(); repo.getSpace(ui.spaceId); } catch { ui.spaceId = repo.defaultSpaceId(); }
   const space = repo.getSpace(ui.spaceId);
   const me = repo.currentUser();
