@@ -159,10 +159,16 @@ export function openCloudJoin(ctx, token = '') {
       const t = parseToken(fd.get('link'));
       if (!t) throw Object.assign(new Error('請貼上完整的邀請連結'), { name: 'ValidationError', fields: { link: '請貼上完整的邀請連結' } });
       const gid = await ctx.cloud.joinGroup(t);
-      await ctx.cloud.store.refresh({ force: true });
+      // 背景剛好正在同步時，這次讀取會被略過（busy）：等它做完再讀一次，才看得到新群組
+      const joined = () => { try { return ctx.repo.getSpace(gid); } catch { return null; } };
+      for (let i = 0, r = 'busy'; i < 20 && r === 'busy' && !joined(); i++) {
+        if (i) await new Promise((ok) => setTimeout(ok, 300));
+        r = await ctx.cloud.store.refresh({ force: true });
+      }
+      if (!joined()) { toast('已經加入群組了，但現在讀不到最新資料。請確認網路後重新打開 App。', { type: 'info', duration: 10000 }); return true; }
       ctx.ui.groupId = gid;
       ctx.switchSpace(gid, { silent: true });
-      toast(`已加入「${ctx.repo.getSpace(gid).name}」`);
+      toast(`已加入「${joined().name}」`);
       return true;
     },
   });

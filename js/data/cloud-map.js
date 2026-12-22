@@ -223,8 +223,8 @@ export function diffToOps(prev, next) {
     if (x.actorId !== me) continue;
     ops.push({ type: 'insert', table: 'activities', row: { id: x.id, group_id: x.groupId, actor_id: me, text: x.text.slice(0, 300), ref_type: REF_TYPES.has(x.refType) ? x.refType : null, ref_id: x.refId || null, private: !!x.private, recipients: x.private ? [] : (x.recipients || []) } });
   }
-  for (const [o, x] of ac.changed) {
-    if (!o.readBy.includes(me) && x.readBy.includes(me)) ops.push({ type: 'upsert', table: 'activity_reads', row: { activity_id: x.id, user_id: me }, onConflict: 'activity_id,user_id', ignoreDuplicates: true });
-  }
+  // 已讀紀錄一次送出（打開通知時可能有好幾十則，不要一則一則送）
+  const read = ac.changed.filter(([o, x]) => !o.readBy.includes(me) && x.readBy.includes(me)).map(([, x]) => ({ activity_id: x.id, user_id: me }));
+  if (read.length) ops.push({ type: 'upsert', table: 'activity_reads', row: read, onConflict: 'activity_id,user_id', ignoreDuplicates: true });
   return ops;
 }

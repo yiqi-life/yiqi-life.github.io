@@ -1,42 +1,71 @@
 // 新增／編輯／檢視對話框：行程、帳目、待辦、採買、資料卡、群組。
-import { html, raw } from '../lib/html.js?v=fbe633cf92';
+import { html, raw, render } from '../lib/html.js?v=fbe633cf92';
 import { addDays, fmtDate, fmtShort, nowParts, diffDays, relativeDay } from '../lib/dates.js?v=fbe633cf92';
 import { CURRENCIES, formatMoney, parseAmount, toInputString, convertToBase } from '../lib/money.js?v=fbe633cf92';
 import { buildSplits, SPLIT_LABEL } from '../data/finance.js?v=fbe633cf92';
 import { FREQ_LABEL } from '../data/recurrence.js?v=fbe633cf92';
 import { attachmentUrl } from '../data/cloud.js?v=fbe633cf92';
+import { guessCategoryName } from '../lib/quick-parse.js?v=fbe633cf92';
 import {
   RSVP, REMINDERS, reminderLabel, PRIORITY, TASK_REPEAT, VISIBILITY, INFO_TYPES, LINK_TYPES, GROUP_ICONS, GROUP_COLORS, PURPOSES, colorValue,
 } from '../data/model.js?v=fbe633cf92';
 import {
-  openDialog, confirmDialog, chooseDialog, toast, field, textarea, select, checkbox, radios, avatar, person, badge, attempt, errorMessage, moreOptions,
+  openDialog, confirmDialog, chooseDialog, toast, field, textarea, select, checkbox, radios, segments, avatar, person, badge, attempt, errorMessage, moreOptions,
 } from './core.js?v=fbe633cf92';
 import { icon } from './icons.js?v=fbe633cf92';
 
 // ───────── 共用片段 ─────────
-function spacePicker(repo, gid, editable, mode = 'choose') {
-  const s = repo.getSpace(gid);
-  const note = s.kind === 'personal'
-    ? html`${icon('lock', { size: 16 })} 只有你看得到`
-    : html`${icon('users', { size: 16 })} ${mode === 'all' ? `${s.memberCount} 位成員都看得到` : `${s.memberCount} 位成員`}`;
-  if (!editable) return html`<div class="space-banner" style="--accent:${colorValue(s.color)}">${note}</div>`;
+// 新增時選「存到哪個空間」：放在標題下面，一行就好（只有一個空間時不用選，編輯時不能換，都不顯示）
+function spacePicker(repo, gid) {
   const spaces = repo.listSpaces({ includeArchived: false });
-  return html`<div class="space-pick field-wide" style="--accent:${colorValue(s.color)}">
-    ${select({ label: '儲存到', name: '__space', value: gid, attrs: 'data-space-picker', options: spaces.map((x) => [x.id, `${x.icon} ${x.name}（${x.kind === 'personal' ? '只有你' : `${x.memberCount} 位成員`}）`]) })}
-    <p class="space-banner">${note}</p></div>`;
+  if (spaces.length < 2) return '';
+  return html`<label class="space-line"><span>存到</span><select name="__space" data-space-picker>${spaces.map((x) => html`
+    <option value="${x.id}" ${x.id === gid ? raw('selected') : ''}>${x.icon} ${x.name}（${x.kind === 'personal' ? '只有你' : `${x.memberCount} 人`}）</option>`)}</select></label>`;
+}
+// 換空間時，分類也換成新空間裡同名的那一個（沒有同名的就回傳 null，由表單選預設值）
+function sameCategory(repo, gid, kind, categoryId) {
+  const name = repo.category(categoryId).name;
+  return repo.listCategories(gid, kind).find((c) => c.name === name)?.id || null;
 }
 
+// 平常收起來，展開才列出可以關聯的資料（帳目累積到幾千筆時，一次全部列出來會讓表單打開很慢）
+const LINKS_SHOWN = 15; // 每一類先列最近的幾筆，其他用關鍵字找；已選的一定列出來
 function linkPicker(repo, gid, selected = [], self = null) {
-  const cands = repo.linkCandidates(gid).filter((c) => !(self && c.type === self.type && c.id === self.id));
-  const sel = new Set(selected.map((l) => `${l.type}:${l.id}`));
-  if (!cands.length) return '';
-  return html`<details class="field-wide links-picker" ${sel.size ? raw('open') : ''}>
-    <summary>${icon('link', { size: 16 })} 關聯項目 <span class="muted">（已選 ${sel.size} 項，只能關聯同一空間的資料）</span></summary>
-    <div class="link-groups">${Object.entries(LINK_TYPES).map(([type, meta]) => {
-      const list = cands.filter((c) => c.type === type);
-      if (!list.length) return '';
-      return html`<div><p class="link-type">${meta.icon} ${meta.label}</p>${list.map((c) => checkbox({ name: 'link', value: `${c.type}:${c.id}`, checked: sel.has(`${c.type}:${c.id}`), label: html`${c.title} <span class="muted">${c.sub}</span>` }))}</div>`;
-    })}</div></details>`;
+  const sel = selected.map((l) => `${l.type}:${l.id}`);
+  return html`<details class="field-wide links-picker" data-links data-self="${self ? `${self.type}:${self.id}` : ''}" ${sel.length ? raw('open data-ready') : ''}>
+    <summary>${icon('link', { size: 16 })} 關聯其他資料${sel.length ? html` <span class="muted">（已選 ${sel.length} 項）</span>` : ''}</summary>
+    <input type="search" class="link-search" data-link-search placeholder="輸入關鍵字找" aria-label="找要關聯的資料" autocomplete="off" enterkeyhint="search">
+    <div class="link-groups">${sel.length ? linkGroups(repo, gid, sel, self ? `${self.type}:${self.id}` : '') : ''}</div></details>`;
+}
+function linkGroups(repo, gid, sel, self, q = '') {
+  const on = new Set(sel);
+  const word = q.trim().toLowerCase();
+  const cands = repo.linkCandidates(gid).filter((c) => `${c.type}:${c.id}` !== self);
+  if (!cands.length) return html`<p class="muted small">這個空間還沒有其他資料可以關聯。</p>`;
+  const groups = Object.entries(LINK_TYPES).map(([type, meta]) => {
+    const all = cands.filter((c) => c.type === type);
+    const chosen = all.filter((c) => on.has(`${type}:${c.id}`));
+    const rest = all.filter((c) => !on.has(`${type}:${c.id}`) && (!word || `${c.title} ${c.sub}`.toLowerCase().includes(word)));
+    if (!chosen.length && !rest.length) return '';
+    return html`<div><p class="link-type">${meta.icon} ${meta.label}</p>${[...chosen, ...rest.slice(0, LINKS_SHOWN)].map((c) => checkbox({
+      name: 'link', value: `${c.type}:${c.id}`, checked: on.has(`${c.type}:${c.id}`), label: html`${c.title} <span class="muted">${c.sub}</span>`,
+    }))}${rest.length > LINKS_SHOWN ? html`<p class="muted small">還有 ${rest.length - LINKS_SHOWN} 筆，輸入關鍵字找。</p>` : ''}</div>`;
+  });
+  return groups.some(Boolean) ? html`${groups}` : html`<p class="muted small">找不到符合的資料。</p>`;
+}
+/** 讓對話框裡的「關聯其他資料」展開時才載入內容，並可用關鍵字找；gid 用函式取得（使用者可能換空間） */
+function wireLinks(api, repo, gid) {
+  const fill = (box, q = '') => {
+    const sel = [...box.querySelectorAll('input[name="link"]:checked')].map((c) => c.value);
+    box.querySelector('.link-groups').innerHTML = render(linkGroups(repo, gid(), sel, box.dataset.self, q));
+  };
+  api.el.addEventListener('toggle', (e) => {
+    const box = e.target;
+    if (box.matches?.('[data-links]') && box.open && !box.hasAttribute('data-ready')) { box.setAttribute('data-ready', ''); fill(box); }
+  }, true);
+  api.el.addEventListener('input', (e) => { if (e.target.matches('[data-link-search]')) fill(e.target.closest('[data-links]'), e.target.value); });
+  api.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('[data-link-search]')) e.preventDefault(); }); // 按「搜尋」不要變成送出表單
+  return api;
 }
 const readLinks = (fd) => fd.getAll('link').map((v) => { const [type, id] = v.split(':'); return { type, id }; });
 
@@ -122,7 +151,7 @@ function cleanupAttachments(repo, added, keep) {
 function attachmentView(repo, ids) {
   const list = (ids || []).map((id) => { try { return repo.getAttachment(id); } catch { return null; } }).filter(Boolean);
   if (!list.length) return '';
-  return html`<section class="detail-sec"><h3>${icon('paperclip', { size: 16 })} 附件 <span class="muted">${list.some((a) => a.storage === 'cloud') ? '' : '（存於本機瀏覽器）'}</span></h3><ul class="att-list">${list.map((a) => html`
+  return html`<section class="detail-sec"><h3>${icon('paperclip', { size: 16 })} 附件${repo.mode() === 'cloud' ? '' : html` <span class="muted">（只存在這個瀏覽器）</span>`}</h3><ul class="att-list">${list.map((a) => html`
     <li class="att-item">${a.dataUrl && a.mime.startsWith('image/') ? html`<button type="button" class="att-open" data-dlg="viewatt" data-id="${a.id}" aria-label="放大檢視 ${a.name}"><img src="${a.dataUrl}" alt="" class="att-thumb"></button>` : html`<span class="att-file" aria-hidden="true">📄</span>`}
       <span class="att-meta"><span class="att-name">${a.name}</span><span class="muted">${fmtSize(a.size)}${a.storedContent ? '' : ' · 僅記錄檔名'}</span></span>
       ${a.storedContent && !a.dataUrl && a.storagePath ? html`<button type="button" class="btn btn-ghost btn-sm" data-dlg="openatt" data-id="${a.id}">開啟</button>`
@@ -131,6 +160,11 @@ function attachmentView(repo, ids) {
 // 雲端附件：向雲端要一個 5 分鐘有效的私人連結，再開啟
 const openAttAction = (repo) => async (b) => {
   const a = repo.getAttachment(b.dataset.id);
+  if (a.mime.startsWith('image/')) { // 照片直接在 App 裡看，不用跳到另一個頁面再切回來
+    const dlg = openDialog({ title: a.name, hideSubmit: true, size: 'modal-lg', body: html`<p class="muted" role="status">讀取中…</p>` });
+    try { dlg.setBody(html`<img src="${await attachmentUrl(a.storagePath)}" alt="${a.name}" class="att-full">`); } catch (e) { dlg.setBody(html`<p class="field-error" role="alert">無法開啟附件：${errorMessage(e)}</p>`); }
+    return;
+  }
   const win = window.open('', '_blank'); // 先開視窗，避免被瀏覽器的彈出視窗封鎖擋掉
   b.disabled = true;
   try {
@@ -150,6 +184,18 @@ function readOnlyNote(repo, gid) {
   const s = repo.getSpace(gid);
   return s.archived ? html`<p class="notice">${icon('archive', { size: 16 })} 這個群組已封存，內容為唯讀。</p>` : '';
 }
+
+// 依標題猜分類：先看以前同樣的標題用過哪個分類，再看關鍵字（例如「全聯」→日用品）。猜不到回傳 null
+function guessCategory(repo, gid, kind, title, history = null) {
+  const t = String(title || '').trim();
+  if (!t) return null;
+  const cats = repo.listCategories(gid, kind);
+  const past = history?.get(t);
+  if (past && cats.some((c) => c.id === past)) return past;
+  const name = guessCategoryName(kind, t);
+  return cats.find((c) => c.name === name)?.id || null;
+}
+function pickCategory(api, id) { if (id) api.form.elements.categoryId.value = id; }
 
 // ═════════ 行程 ═════════
 function eventDraft(repo, event, occurrence, date) {
@@ -189,23 +235,22 @@ function eventBody(repo, gid, d, { editing, event }) {
   const cats = catOptions(repo, gid, 'event');
   const catId = cats.some(([id]) => id === d.categoryId) ? d.categoryId : cats[0]?.[0];
   return html`<div class="form-grid ev-form" data-allday="${d.allDay ? 1 : 0}" data-freq="${d.freq}">
-    ${spacePicker(repo, gid, !editing)}
     ${field({ label: '標題', name: 'title', value: d.title, required: true, placeholder: '例如：週末家庭聚餐', wide: true, attrs: 'maxlength="60" autocomplete="off"' })}
-    ${field({ label: '日期', name: 'startDate', type: 'date', value: d.startDate, required: true })}
-    <div class="all-day-row">${checkbox({ label: '全天', name: 'allDay', checked: d.allDay })}</div>
-    <div class="time-only">${field({ label: '開始時間', name: 'startTime', type: 'time', value: d.startTime, required: true })}</div>
-    <div class="time-only">${field({ label: '結束時間', name: 'endTime', type: 'time', value: d.endTime, required: true })}</div>
+    ${field({ label: '日期', name: 'startDate', type: 'date', value: d.startDate, half: true })}
+    <div class="all-day-row field-half">${checkbox({ label: '全天', name: 'allDay', checked: d.allDay })}</div>
+    <div class="time-only field-half">${field({ label: '開始', name: 'startTime', type: 'time', value: d.startTime })}</div>
+    <div class="time-only field-half">${field({ label: '結束', name: 'endTime', type: 'time', value: d.endTime })}</div>
     ${personal ? html`<input type="hidden" name="participantIds" value="${repo.currentUser().id}">` : html`
       <fieldset class="field field-wide"><legend>誰要參加</legend>
         <div class="chip-checks">${members.map((u) => checkbox({ name: 'participantIds', value: u.id, checked: d.participantIds.includes(u.id), label: html`${avatar(u, { size: 20 })} ${u.name}` }))}</div>
         <p class="field-error" data-error-for="participantIds"></p></fieldset>`}
     ${moreOptions(html`
-      ${field({ label: '結束日期', name: 'endDate', type: 'date', value: d.endDate, required: true, hint: '跨日行程才需要改' })}
-      ${field({ label: '地點', name: 'location', value: d.location, attrs: 'maxlength="100"' })}
-      ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, required: true })}
-      ${select({ label: '提醒', name: 'reminderMinutes', value: d.reminderMinutes ?? '', options: REMINDERS.map(([v, l]) => [v ?? '', l]), hint: repo.mode() === 'cloud' ? '開啟手機通知的人，App 關著也會收到提醒' : 'App 開著時才會提醒' })}
-      ${select({ label: '重複', name: 'freq', value: d.freq, options: Object.entries(FREQ_LABEL) })}
-      <div class="until-only">${field({ label: '重複到（選填）', name: 'until', type: 'date', value: d.until, hint: '留空表示一直重複' })}</div>
+      ${field({ label: '地點', name: 'location', value: d.location, wide: true, attrs: 'maxlength="100" autocomplete="off"' })}
+      ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, half: true })}
+      ${select({ label: '提醒', name: 'reminderMinutes', value: d.reminderMinutes ?? '', options: REMINDERS.map(([v, l]) => [v ?? '', l]), half: true })}
+      ${select({ label: '重複', name: 'freq', value: d.freq, options: Object.entries(FREQ_LABEL), half: true })}
+      <div class="until-only field-half">${field({ label: '重複到（不填就一直重複）', name: 'until', type: 'date', value: d.until })}</div>
+      ${field({ label: '結束日期（跨日才要改）', name: 'endDate', type: 'date', value: d.endDate, half: true })}
       <p class="field-error field-wide" data-error-for="recurrence"></p>
       ${personal ? html`<input type="hidden" name="visibility" value="group">` : radios({
         legend: '誰看得到', name: 'visibility', value: d.visibility,
@@ -218,22 +263,34 @@ function eventBody(repo, gid, d, { editing, event }) {
     })}
   </div>`;
 }
+const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const toTime = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 function eventChange(repo, state, e, api, editing, event) {
   const t = e.target;
+  const f = api.form.elements;
   const wrap = api.el.querySelector('.ev-form');
   if (t.matches('[data-space-picker]')) {
     const d = readEventDraft(new FormData(api.form));
     state.gid = t.value;
     d.participantIds = [repo.currentUser().id]; d.links = [];
+    d.categoryId = sameCategory(repo, state.gid, 'event', d.categoryId);
     api.setBody(eventBody(repo, state.gid, d, { editing, event }));
-    api.el.querySelector('[data-space-picker]').focus();
     return;
   }
+  if (t.name === 'categoryId') state.catPicked = true;
   if (t.name === 'allDay') wrap.dataset.allday = t.checked ? 1 : 0;
   if (t.name === 'freq') wrap.dataset.freq = t.value;
-  if (t.name === 'startDate') {
-    const end = api.form.elements.endDate;
-    if (end.value < t.value) end.value = t.value;
+  // 改開始日期：結束日期跟著移動同樣的天數（跨日行程也維持原本的天數）
+  if (t.name === 'startDate' && t.value) {
+    const n = state.startDate && f.endDate.value ? Math.max(0, diffDays(state.startDate, f.endDate.value)) : 0;
+    f.endDate.value = addDays(t.value, n);
+    state.startDate = t.value;
+  }
+  // 改開始時間：結束時間跟著移動，維持原本的長度（最晚到 23:59）；跨日行程不動
+  if (t.name === 'startTime' && t.value) {
+    const len = state.startTime && f.endTime.value ? toMin(f.endTime.value) - toMin(state.startTime) : 0;
+    if (f.endDate.value === f.startDate.value && len > 0) f.endTime.value = toTime(Math.min(23 * 60 + 59, toMin(t.value) + len));
+    state.startTime = t.value;
   }
   if (t.name === 'visibility' && t.value === 'private') {
     api.form.querySelectorAll('input[name="participantIds"]').forEach((c) => { if (c.value !== repo.currentUser().id) c.checked = false; });
@@ -243,12 +300,14 @@ function eventChange(repo, state, e, api, editing, event) {
 export function openEventForm(ctx, { gid, event = null, occurrence = null, date = null, prefill = null }) {
   const { repo } = ctx;
   const editing = !!event;
-  const state = { gid: event?.groupId || gid };
   const d = { ...eventDraft(repo, event, occurrence, date), ...(prefill || {}) };
-  openDialog({
+  const state = { gid: event?.groupId || gid, startDate: d.startDate, startTime: d.startTime, catPicked: editing || !!d.categoryId };
+  const dlg = openDialog({
     title: editing ? '編輯行程' : '新增行程',
-    subtitle: editing && event.recurrence.freq !== 'none' ? `這是重複行程（${FREQ_LABEL[event.recurrence.freq]}），儲存時可選擇修改範圍` : '',
+    subtitle: !editing ? spacePicker(repo, state.gid) : event.recurrence.freq !== 'none' ? `重複行程（${FREQ_LABEL[event.recurrence.freq]}）：儲存時可以選要改哪幾次` : '',
     body: eventBody(repo, state.gid, d, { editing, event }),
+    quiet: editing, startDirty: !!prefill,
+    onInput: (e, api) => { if (e.target.name === 'title' && !state.catPicked) pickCategory(api, guessCategory(repo, state.gid, 'event', e.target.value)); },
     onChange: (e, api) => eventChange(repo, state, e, api, editing, event),
     onSubmit: async (fd) => {
       const v = readEventDraft(fd);
@@ -256,7 +315,7 @@ export function openEventForm(ctx, { gid, event = null, occurrence = null, date 
       if (!editing) {
         const rec = repo.createEvent(state.gid, data);
         const others = rec.participants.filter((p) => p.userId !== repo.currentUser().id).length;
-        toast(others ? `已新增行程，並在站內通知 ${others} 位參與者（未寄出 Email 或推播）` : '已新增行程');
+        toast(others ? `已新增行程「${rec.title}」，並邀請了 ${others} 位成員` : `已新增行程「${rec.title}」`);
         return true;
       }
       let scope = 'series';
@@ -271,10 +330,11 @@ export function openEventForm(ctx, { gid, event = null, occurrence = null, date 
         if (!scope) return false;
       }
       const r = repo.updateEvent(event.id, data, { scope, occurrenceDate: occurrence?.date });
-      toast(r.notified.length ? `已儲存，並在站內通知 ${r.notified.length} 位參與者（未寄出 Email 或推播）` : '已儲存變更');
+      toast(r.notified.length ? `已儲存，並通知 ${r.notified.length} 位成員` : '已儲存變更');
       return true;
     },
   });
+  wireLinks(dlg, repo, () => state.gid);
 }
 
 function eventWhen(occ) {
@@ -302,7 +362,7 @@ export function openEventDetail(ctx, occ) {
           ${ev.visibility === 'private' ? badge(html`${icon('lock', { size: 13 })} 只有我`) : ''}${ev.seriesId ? badge('重複行程中單獨修改的一次') : ''}</div>
       </div>
       ${ev.location ? html`<p class="detail-row">${icon('pin', { size: 18 })} ${ev.location}</p>` : ''}
-      <p class="detail-row">${icon('bell', { size: 18 })} ${reminderLabel(ev.reminderMinutes)}${repo.mode() === 'cloud' ? '' : html`<span class="muted">（僅站內提醒）</span>`}</p>
+      <p class="detail-row">${icon('bell', { size: 18 })} ${reminderLabel(ev.reminderMinutes)}</p>
       ${ev.note ? html`<p class="detail-note">${ev.note}</p>` : ''}
       ${ev.participants.length ? html`<section class="detail-sec"><h3>參與成員</h3><ul class="rsvp-list">${ev.participants.map((p) => html`
         <li>${person(repo.getUser(p.userId), p.userId === ev.createdBy ? '（建立者）' : '')}<span class="rsvp rsvp-${p.status}">${RSVP[p.status].icon} ${RSVP[p.status].label}</span></li>`)}</ul></section>` : ''}
@@ -340,8 +400,8 @@ export function openEventDetail(ctx, occ) {
         const to = !cur.cancelled;
         const scope = await askScope(to ? '取消' : '恢復');
         if (!scope) return;
-        if (to && !(await confirmDialog({ title: '取消這個行程？', message: '行程會保留並標示為「已取消」，參與者會收到站內通知。之後仍可恢復。', confirmLabel: '取消行程', cancelLabel: '返回' }))) return;
-        const r = attempt(() => repo.setEventCancelled(cur.event.id, to, { scope, occurrenceDate: cur.date }), to ? '已取消行程，並在站內通知參與者' : '已恢復行程');
+        if (to && !(await confirmDialog({ title: '取消這個行程？', message: '行程會留著並標示「已取消」，參加的人會收到通知。之後可以恢復。', confirmLabel: '取消行程', cancelLabel: '返回' }))) return;
+        const r = attempt(() => repo.setEventCancelled(cur.event.id, to, { scope, occurrenceDate: cur.date }), to ? '已取消行程' : '已恢復行程');
         if (r.ok) { refreshOcc(); api.setBody(build(cur)); api.setFooter(footer(cur)); }
       },
       delete: async (b, api) => {
@@ -350,7 +410,7 @@ export function openEventDetail(ctx, occ) {
         const ok = await confirmDialog({
           title: '確定要刪除？', danger: true, confirmLabel: '刪除',
           message: scope === 'occurrence' ? `會刪除 ${fmtShort(cur.date)} 這一次，其他日期保留。` : `「${cur.event.title}」${cur.isRecurring ? '整個系列（含個別修改過的那幾次）' : ''}會被永久刪除，無法復原。`,
-          details: ['參與者會收到站內通知', '與其他資料的關聯會一併移除'],
+          details: cur.event.participants.length > 1 ? ['參加的人會收到通知'] : [],
         });
         if (!ok) return;
         if (attempt(() => repo.deleteEvent(cur.event.id, { scope, occurrenceDate: cur.date }), '已刪除').ok) api.close(null);
@@ -362,21 +422,44 @@ export function openEventDetail(ctx, occ) {
 }
 
 // ═════════ 帳目 ═════════
+const sameIds = (a, b) => a.length === b.length && a.every((u) => b.includes(u));
+/** 這筆帳可以選的人：目前的成員，加上原本就在這筆帳裡、後來離開群組的人（改舊帳時，他們的份才不會被默默分給別人） */
+function txPeople(repo, gid, tx) {
+  const list = membersOf(repo, gid);
+  const own = tx && tx.groupId === gid;
+  const splitIds = own ? tx.splits.map((s) => s.userId) : [];
+  const gone = own ? [...new Set([...splitIds, tx.payerId])].filter((u) => !list.some((x) => x.id === u)) : [];
+  return [...list, ...gone.map((u) => ({ ...repo.getUser(u), gone: true, split: splitIds.includes(u) }))];
+}
+const personName = (u, me) => (u.id === me ? `${u.name}（我）` : u.gone && !u.name.startsWith('已離開') ? `${u.name}（已離開）` : u.name);
 function txDraft(repo, gid, tx, type) {
   const me = repo.currentUser().id;
+  const now = repo.memberIds(gid);
   if (tx) {
+    const ids = tx.splits.map((s) => s.userId);
+    // 「大家平分」的舊帳，後來群組成員變了：改成「選人平分」並勾好原本的人，不會把新成員算進去、也不會漏掉離開的人
+    const method = tx.splitMethod === 'equal' && ids.length && !sameIds(ids, now) ? 'selected' : tx.splitMethod || 'equal';
     return {
       type: tx.type, title: tx.title, amount: toInputString(tx.amount, tx.currency), currency: tx.currency, rate: tx.currency === 'TWD' ? '' : String(tx.rate),
-      date: tx.date, categoryId: tx.categoryId, payerId: tx.payerId, splitMethod: tx.splitMethod || 'equal',
-      selectedIds: tx.splits.map((s) => s.userId), custom: Object.fromEntries(tx.splits.map((s) => [s.userId, toInputString(s.amount, tx.currency)])),
+      date: tx.date, categoryId: tx.categoryId, payerId: tx.payerId, splitMethod: method,
+      selectedIds: ids.length ? ids : now, custom: Object.fromEntries(tx.splits.map((s) => [s.userId, toInputString(s.amount, tx.currency)])),
       note: tx.note, attachmentIds: tx.attachmentIds || [], links: tx.links || [],
     };
   }
   return {
     type, title: '', amount: '', currency: repo.getPrefs().currency || 'TWD', rate: '', date: repo.today(), categoryId: '', payerId: me,
-    splitMethod: 'equal', selectedIds: repo.memberIds(gid), custom: {}, note: '', attachmentIds: [], links: [],
+    splitMethod: 'equal', selectedIds: now, custom: {}, note: '', attachmentIds: [], links: [],
   };
 }
+// 「不用分」只是表單上的說法：存的時候是「只算在付款人身上」
+const withNoSplit = (d) => (d.splitMethod === 'selected' && d.selectedIds.length === 1 && d.selectedIds[0] === d.payerId ? { ...d, splitMethod: 'none' } : d);
+// 以前記過的標題 → 用的分類（新的在前），用來帶出常用標題、自動選分類
+function titleHistory(repo, gid, type) {
+  const m = new Map();
+  for (const t of repo.listTransactions(gid, { type })) if (!m.has(t.title)) m.set(t.title, t.categoryId);
+  return m;
+}
+const withCommas = (v) => (/^\d+(\.\d*)?$/.test(v) ? v.replace(/^\d+/, (n) => Number(n).toLocaleString('en-US')) : v);
 function readTxDraft(fd, memberIdsList) {
   return {
     type: fd.get('type') || 'expense', title: fd.get('title') || '', amount: fd.get('amount') || '', currency: fd.get('currency') || 'TWD', rate: fd.get('rate') || '',
@@ -385,37 +468,37 @@ function readTxDraft(fd, memberIdsList) {
     note: fd.get('note') || '', attachmentIds: fd.getAll('att'), links: readLinks(fd),
   };
 }
-function txBody(repo, gid, d, { editing, tx }) {
+function txBody(repo, gid, d, { tx, history }) {
   const space = repo.getSpace(gid);
   const personal = space.kind === 'personal';
-  const members = membersOf(repo, gid);
+  const me = repo.currentUser().id;
+  const people = txPeople(repo, gid, tx);
+  const splitters = people.filter((u) => !u.gone || u.split);
   const kind = d.type === 'income' ? 'income' : 'expense';
   const cats = catOptions(repo, gid, kind);
   const catId = cats.some(([id]) => id === d.categoryId) ? d.categoryId : cats[0]?.[0];
   const cur = CURRENCIES[d.currency] || CURRENCIES.TWD;
   return html`<div class="form-grid tx-form" data-method="${d.splitMethod}" data-currency="${d.currency}">
-    ${spacePicker(repo, gid, !editing, 'all')}
-    ${radios({ legend: '類型', name: 'type', value: d.type, options: [['expense', '支出'], ['income', '收入']] })}
-    ${field({ label: '標題', name: 'title', value: d.title, required: true, wide: true, placeholder: d.type === 'income' ? '例如：薪資、家用轉入' : '例如：全聯採買', attrs: 'maxlength="40" autocomplete="off"' })}
-    ${field({ label: '金額', name: 'amount', value: d.amount, required: true, prefix: cur.symbol, attrs: `inputmode="${cur.decimals ? 'decimal' : 'numeric'}" autocomplete="off"`, hint: cur.decimals ? `最多 ${cur.decimals} 位小數` : '' })}
-    ${field({ label: '日期', name: 'date', type: 'date', value: d.date, required: true })}
-    ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, required: true })}
-    ${personal ? html`<input type="hidden" name="payerId" value="${repo.currentUser().id}">` : select({
-      label: d.type === 'income' ? '收款人' : '付款人', name: 'payerId', value: d.payerId, required: true,
-      options: members.map((u) => [u.id, u.name]),
+    ${segments({ legend: '類型', name: 'type', value: d.type, options: [['expense', '支出'], ['income', '收入']] })}
+    ${field({ label: '金額', name: 'amount', value: withCommas(d.amount), required: true, wide: true, cls: 'amount-field', prefix: cur.symbol, placeholder: '0', attrs: `inputmode="${cur.decimals ? 'decimal' : 'numeric'}" autocomplete="off" data-commas`, hint: cur.decimals ? `最多 ${cur.decimals} 位小數` : '' })}
+    ${field({ label: '項目', name: 'title', value: d.title, wide: true, placeholder: d.type === 'income' ? '例如：薪資（不填就用分類名稱）' : '例如：全聯（不填就用分類名稱）', attrs: 'maxlength="40" autocomplete="off" list="tx-titles"' })}
+    <datalist id="tx-titles">${[...history.keys()].slice(0, 30).map((t) => html`<option value="${t}"></option>`)}</datalist>
+    ${select({ label: '分類', name: 'categoryId', value: catId, options: cats, half: true })}
+    ${field({ label: '日期', name: 'date', type: 'date', value: d.date, half: true })}
+    ${personal ? html`<input type="hidden" name="payerId" value="${me}">` : select({
+      label: d.type === 'income' ? '誰收的' : '誰付的', name: 'payerId', value: d.payerId, half: d.type === 'expense',
+      options: people.filter((u) => !u.gone || u.id === tx.payerId).map((u) => [u.id, personName(u, me)]),
     })}
     ${d.type === 'expense' && !personal ? html`
-      <fieldset class="field field-wide split-box"><legend>分攤方式</legend>
-        <div class="radio-row">${Object.entries(SPLIT_LABEL).map(([v, l]) => html`<div class="radio-opt"><input type="radio" id="sm_${v}" name="splitMethod" value="${v}" ${d.splitMethod === v ? raw('checked') : ''}><label for="sm_${v}"><span>${l}</span></label></div>`)}</div>
-        <ul class="split-members">${members.map((u) => html`<li>
+      ${select({ label: '怎麼分', name: 'splitMethod', value: d.splitMethod, half: true, options: [['equal', `大家平分（${people.filter((u) => !u.gone).length} 人）`], ['none', '不用分'], ['selected', '選人平分'], ['custom', '自訂金額']] })}
+      <ul class="split-members field-wide" aria-label="分攤的人">${splitters.map((u) => html`<li>
           <span class="sel-only"><input type="checkbox" id="sel_${u.id}" name="selectedIds" value="${u.id}" ${d.selectedIds.includes(u.id) ? raw('checked') : ''}></span>
-          <label for="${d.splitMethod === 'custom' ? `custom_${u.id}` : `sel_${u.id}`}" class="split-name">${avatar(u, { size: 22 })} ${u.name}</label>
-          <span class="custom-only input-prefix input-sm"><span aria-hidden="true">${cur.symbol}</span><input id="custom_${u.id}" name="custom_${u.id}" value="${d.custom[u.id] || ''}" inputmode="decimal" aria-label="${u.name} 分攤金額" autocomplete="off"></span>
+          <label for="${d.splitMethod === 'custom' ? `custom_${u.id}` : `sel_${u.id}`}" class="split-name">${avatar(u, { size: 22 })} ${personName(u, me)}</label>
+          <span class="custom-only input-prefix input-sm"><span aria-hidden="true">${cur.symbol}</span><input id="custom_${u.id}" name="custom_${u.id}" value="${withCommas(d.custom[u.id] || '')}" inputmode="${cur.decimals ? 'decimal' : 'numeric'}" aria-label="${u.name} 分攤金額" autocomplete="off" data-commas></span>
           <span class="share-preview" data-share-for="${u.id}"></span>
           <p class="field-error" data-error-for="custom_${u.id}"></p></li>`)}</ul>
-        <p class="split-summary" data-live="split" aria-live="polite"></p>
-        <p class="field-error" data-error-for="splits" role="alert"></p>
-      </fieldset>` : ''}
+      <p class="split-summary field-wide" data-live="split" aria-live="polite"></p>
+      <p class="field-error field-wide" data-error-for="splits" role="alert"></p>` : ''}
     ${moreOptions(html`
       ${select({ label: '幣別', name: 'currency', value: d.currency, options: Object.values(CURRENCIES).map((c) => [c.code, `${c.name}（${c.code}）`]) })}
       <div class="fx-only field-wide fx-row">
@@ -430,7 +513,7 @@ function txBody(repo, gid, d, { editing, tx }) {
     })}
   </div>`;
 }
-function updateTxLive(repo, gid, api) {
+function updateTxLive(repo, gid, api, tx = null) {
   const f = api.form;
   const wrap = api.el.querySelector('.tx-form');
   if (!wrap) return;
@@ -444,11 +527,19 @@ function updateTxLive(repo, gid, api) {
   }
   const sum = api.el.querySelector('[data-live="split"]');
   if (!sum) return;
-  const method = f.querySelector('input[name="splitMethod"]:checked')?.value || 'equal';
+  const method = f.elements.splitMethod?.value || 'equal';
   wrap.dataset.method = method;
-  const ids = repo.memberIds(gid);
+  const me = repo.currentUser().id;
+  const people = txPeople(repo, gid, tx);
+  const ids = method === 'equal' ? repo.memberIds(gid) : people.filter((u) => !u.gone || u.split).map((u) => u.id);
   api.el.querySelectorAll('[data-share-for]').forEach((s) => { s.textContent = ''; });
-  if (!amt.ok) { sum.textContent = '輸入金額後會顯示每人分攤'; sum.className = 'split-summary'; return; }
+  sum.className = 'split-summary field-wide';
+  if (method === 'none') {
+    const payer = f.elements.payerId.value;
+    sum.textContent = payer === me ? '算你自己的，不用跟別人分' : `算${repo.userName(payer)}自己的，不用跟別人分`;
+    return;
+  }
+  if (!amt.ok) { sum.textContent = ''; return; }
   if (method === 'custom') {
     let total = 0; let bad = false;
     for (const u of ids) {
@@ -458,60 +549,99 @@ function updateTxLive(repo, gid, api) {
       if (p.ok) total += p.value; else bad = true;
     }
     const diff = amt.value - total;
-    sum.className = `split-summary ${diff === 0 && !bad ? 'ok' : 'warn'}`;
+    sum.classList.add(diff === 0 && !bad ? 'ok' : 'warn');
     sum.textContent = bad ? '有成員的金額格式不正確'
       : `已分配 ${formatMoney(total, currency)}／總額 ${formatMoney(amt.value, currency)}${diff === 0 ? ' ✓ 金額相符' : diff > 0 ? `，尚差 ${formatMoney(diff, currency)}` : `，多出 ${formatMoney(-diff, currency)}`}`;
     return;
   }
   const r = buildSplits({ total: amt.value, currency, method, memberIds: ids, selectedIds: [...f.querySelectorAll('input[name="selectedIds"]:checked')].map((c) => c.value) });
-  if (!r.ok) { sum.className = 'split-summary warn'; sum.textContent = r.error; return; }
-  sum.className = 'split-summary ok';
+  if (!r.ok) { sum.classList.add('warn'); sum.textContent = r.error; return; }
+  sum.classList.add('ok');
+  // 改舊帳時金額、參與的人都沒變：會沿用原本的分攤（除不盡的 1 元不會換人），預覽也照原本的顯示
+  if (tx && tx.splitMethod !== 'custom' && tx.amount === amt.value && tx.currency === currency && sameIds(tx.splits.map((s) => s.userId), r.splits.map((s) => s.userId))) r.splits = tx.splits;
   for (const s of r.splits) { const el = api.el.querySelector(`[data-share-for="${s.userId}"]`); if (el) el.textContent = formatMoney(s.amount, currency); }
   const uneven = new Set(r.splits.map((s) => s.amount)).size > 1;
-  sum.textContent = `${r.splits.length} 人分攤，每人 ${formatMoney(r.splits[0].amount, currency)}${uneven ? '（無法整除，部分成員多分 1 元）' : ''}`;
+  sum.textContent = `${r.splits.length} 人分，每人 ${formatMoney(Math.min(...r.splits.map((s) => s.amount)), currency)}${uneven ? '（除不盡，有人多 1 元）' : ''}`;
 }
 
 export function openTxForm(ctx, { gid, tx = null, type = 'expense', prefill = null }) {
   const { repo } = ctx;
   const editing = !!tx;
-  const state = { gid: tx?.groupId || gid };
+  const first = withNoSplit({ ...txDraft(repo, tx?.groupId || gid, tx, type), ...(prefill || {}) });
+  const state = { gid: tx?.groupId || gid, type: first.type, catPicked: editing || !!first.categoryId };
   const added = new Set();
   let saved = null;
-  const rebuild = (api, d) => { api.setBody(txBody(repo, state.gid, d, { editing, tx })); updateTxLive(repo, state.gid, api); };
+  let history = titleHistory(repo, state.gid, state.type);
+  const live = (api) => updateTxLive(repo, state.gid, api, tx);
+  const autoCategory = (api) => { if (!state.catPicked) pickCategory(api, guessCategory(repo, state.gid, state.type, api.form.elements.title.value, history)); };
+  const readForm = (fd) => readTxDraft(fd, txPeople(repo, state.gid, tx).map((u) => u.id));
   const dlg = openDialog({
-    title: editing ? '編輯帳目' : '新增帳目',
-    body: txBody(repo, state.gid, { ...txDraft(repo, state.gid, tx, type), ...(prefill || {}) }, { editing, tx }),
-    onInput: (e, api) => updateTxLive(repo, state.gid, api),
+    title: editing ? '編輯帳目' : '新增帳目', subtitle: editing ? '' : spacePicker(repo, state.gid),
+    body: txBody(repo, state.gid, first, { tx, history }),
+    quiet: editing, startDirty: !!prefill, initialFocus: '[name="amount"]',
+    onInput: (e, api) => {
+      if (e.target.name === 'title') { autoCategory(api); return; }
+      live(api);
+    },
     onChange: (e, api) => {
       const t = e.target;
       if (t.matches('[data-attach]')) { handleAttach(e, api, repo, state.gid, added); return; }
-      if (t.matches('[data-space-picker]') || t.name === 'type' || t.name === 'currency') {
-        const d = readTxDraft(new FormData(api.form), repo.memberIds(state.gid));
-        if (t.matches('[data-space-picker]')) {
+      if (t.name === 'categoryId') state.catPicked = true;
+      const moved = t.matches('[data-space-picker]');
+      if (moved || t.name === 'type' || t.name === 'currency') {
+        const d = readForm(new FormData(api.form));
+        if (moved) {
           cleanupAttachments(repo, added, []); added.clear();
           state.gid = t.value; d.payerId = repo.currentUser().id; d.selectedIds = repo.memberIds(state.gid); d.custom = {}; d.links = []; d.attachmentIds = [];
+          d.categoryId = sameCategory(repo, state.gid, d.type, d.categoryId);
         }
-        rebuild(api, d);
-        api.el.querySelector(t.matches('[data-space-picker]') ? '[data-space-picker]' : `[name="${t.name}"]${t.type === 'radio' ? ':checked' : ''}`)?.focus();
+        if (t.name === 'type') state.catPicked = false; // 支出和收入的分類不一樣，重新依標題猜
+        state.type = d.type;
+        history = titleHistory(repo, state.gid, state.type);
+        api.setBody(txBody(repo, state.gid, d, { tx, history }));
+        autoCategory(api);
+        live(api);
+        if (!moved) api.el.querySelector(`[name="${t.name}"]${t.type === 'radio' ? ':checked' : ''}`)?.focus();
         return;
       }
-      updateTxLive(repo, state.gid, api);
+      live(api);
     },
     actions: { 'rm-att': (b) => b.closest('.att-item').remove() },
     onSubmit: (fd) => {
-      const d = readTxDraft(fd, repo.memberIds(state.gid));
-      const data = { ...d, customAmounts: d.custom, rate: d.currency === 'TWD' ? 1 : d.rate };
+      const d = readForm(fd);
+      const data = {
+        ...d, customAmounts: d.custom, rate: d.currency === 'TWD' ? 1 : d.rate, title: d.title.trim() || repo.category(d.categoryId).name,
+        ...(d.splitMethod === 'none' ? { splitMethod: 'selected', selectedIds: [d.payerId] } : {}),
+      };
       saved = editing ? repo.updateTransaction(tx.id, data) : repo.createTransaction(state.gid, data);
-      toast(editing ? '已儲存變更' : `已新增${saved.type === 'income' ? '收入' : '支出'} ${formatMoney(saved.amount, saved.currency)}`);
+      toast(editing ? '已儲存變更' : `已新增${saved.type === 'income' ? '收入' : '支出'}「${saved.title}」${formatMoney(saved.amount, saved.currency)}`);
       return true;
     },
     onClose: () => cleanupAttachments(repo, added, saved ? saved.attachmentIds : []),
   });
-  updateTxLive(repo, state.gid, dlg);
+  // 金額離開輸入框後加上千分位（1,280），比較不會多打或少打一個 0；點回來改時拿掉
+  dlg.el.addEventListener('focusout', (e) => { if (e.target.matches?.('[data-commas]')) e.target.value = withCommas(e.target.value.trim()); });
+  dlg.el.addEventListener('focusin', (e) => { if (e.target.matches?.('[data-commas]') && e.target.value.includes(',')) e.target.value = e.target.value.replace(/,/g, ''); });
+  wireLinks(dlg, repo, () => state.gid);
+  live(dlg);
+}
+
+// 「再記一筆」：帶入同樣的內容，日期改成今天（離開群組的人不帶）
+function repeatTx(repo, tx) {
+  const now = repo.memberIds(tx.groupId);
+  const d = txDraft(repo, tx.groupId, tx);
+  const stay = tx.splits.every((s) => now.includes(s.userId));
+  return {
+    ...d, date: repo.today(), payerId: now.includes(d.payerId) ? d.payerId : repo.currentUser().id,
+    splitMethod: tx.splitMethod === 'equal' || !stay ? 'equal' : d.splitMethod, selectedIds: stay ? d.selectedIds : now, custom: stay ? d.custom : {},
+    note: '', attachmentIds: [], links: [],
+  };
 }
 
 export function openTxDetail(ctx, tx) {
   const { repo } = ctx;
+  const space = repo.getSpace(tx.groupId);
+  const shared = space.kind !== 'personal';
   const build = (t) => {
     const cat = repo.category(t.categoryId);
     const income = t.type === 'income';
@@ -522,10 +652,11 @@ export function openTxDetail(ctx, tx) {
         <div class="badges">${badge(`${cat.icon} ${cat.name}`)}${badge(fmtDate(t.date, { year: true }))}</div>
       </div>
       <p class="detail-row">${person(repo.getUser(t.payerId), income ? ' 收款' : ' 付款')}</p>
-      ${!income && t.splits.length > 1 ? html`<section class="detail-sec"><h3>分攤明細 <span class="muted">（${SPLIT_LABEL[t.splitMethod]}）</span></h3>
-        <table class="mini-table"><thead><tr><th scope="col">成員</th><th scope="col" class="num">應分攤</th></tr></thead><tbody>
+      ${!income && t.splits.length > 1 ? html`<section class="detail-sec"><h3>怎麼分 <span class="muted">（${SPLIT_LABEL[t.splitMethod]}）</span></h3>
+        <table class="mini-table"><thead class="sr-only"><tr><th scope="col">成員</th><th scope="col" class="num">要分攤</th></tr></thead><tbody>
         ${t.splits.map((s) => html`<tr><td>${person(repo.getUser(s.userId))}</td><td class="num">${formatMoney(s.amount, t.currency)}</td></tr>`)}
-        </tbody></table></section>` : ''}
+        </tbody></table></section>`
+        : !income && shared ? html`<p class="detail-row muted">${t.splits[0]?.userId === t.payerId ? '不用分' : html`整筆算在 ${person(repo.getUser(t.splits[0]?.userId))} 身上`}</p>` : ''}
       ${t.note ? html`<p class="detail-note">${t.note}</p>` : ''}
       ${attachmentView(repo, t.attachmentIds)}
       ${linkedList(repo, 'transaction', t.id)}
@@ -534,14 +665,16 @@ export function openTxDetail(ctx, tx) {
   openDialog({
     title: tx.title, hideSubmit: true, body: build(tx),
     footer: html`${repo.canDelete(tx) ? html`<button type="button" class="btn btn-ghost btn-danger-text" data-dlg="delete">${icon('trash', { size: 16 })} 刪除</button>` : ''}
+      ${space.archived ? '' : html`<button type="button" class="btn btn-ghost" data-dlg="again">再記一筆</button>`}
       ${repo.canEdit(tx, 'transaction') ? html`<button type="button" class="btn btn-secondary" data-dlg="edit">${icon('edit', { size: 16 })} 編輯</button>` : ''}`,
     actions: {
       edit: (b, api) => { api.close(null); openTxForm(ctx, { gid: tx.groupId, tx }); },
+      again: (b, api) => { api.close(null); openTxForm(ctx, { gid: tx.groupId, prefill: repeatTx(repo, tx) }); },
       delete: async (b, api) => {
         const ok = await confirmDialog({
           title: '刪除這筆帳目？', danger: true, confirmLabel: '刪除',
           message: `「${tx.title}」${formatMoney(tx.amount, tx.currency)} 會被永久刪除，無法復原。`,
-          details: ['分攤與結算金額會重新計算', '附件會一併從本機刪除', '已標記的結清紀錄不會被刪除'],
+          details: [shared && '「誰要付誰」會重新計算', tx.attachmentIds?.length && '附件會一起刪除'].filter(Boolean),
         });
         if (ok && attempt(() => repo.deleteTransaction(tx.id), '已刪除帳目').ok) api.close(null);
       },
@@ -552,21 +685,21 @@ export function openTxDetail(ctx, tx) {
 }
 
 // ═════════ 待辦 ═════════
-function taskBody(repo, gid, d, { editing, task }) {
+function taskBody(repo, gid, d, { task }) {
   const space = repo.getSpace(gid);
   const personal = space.kind === 'personal';
   const members = membersOf(repo, gid);
   const cats = catOptions(repo, gid, 'task');
+  const me = repo.currentUser().id;
   return html`<div class="form-grid">
-    ${spacePicker(repo, gid, !editing)}
     ${field({ label: '要做什麼', name: 'title', value: d.title, required: true, wide: true, placeholder: '例如：倒垃圾、繳電費', attrs: 'maxlength="60" autocomplete="off"' })}
-    ${personal ? html`<input type="hidden" name="assigneeId" value="${repo.currentUser().id}">` : select({ label: '誰負責', name: 'assigneeId', value: d.assigneeId || '', options: [['', '未指派'], ...members.map((u) => [u.id, u.name])] })}
-    ${field({ label: '期限', name: 'dueDate', type: 'date', value: d.dueDate || '' })}
+    ${personal ? html`<input type="hidden" name="assigneeId" value="${me}">` : select({ label: '誰負責', name: 'assigneeId', value: d.assigneeId || '', half: true, options: [['', '還沒決定'], ...members.map((u) => [u.id, personName(u, me)])] })}
+    ${field({ label: '期限', name: 'dueDate', type: 'date', value: d.dueDate || '', half: !personal })}
     ${moreOptions(html`
       ${textarea({ label: '說明', name: 'description', value: d.description, rows: 2, max: 500 })}
-      ${select({ label: '重複', name: 'repeat', value: d.repeat, options: Object.entries(TASK_REPEAT), hint: '完成後會自動排出下一次' })}
-      ${select({ label: '優先程度', name: 'priority', value: d.priority, options: Object.entries(PRIORITY).map(([k, v]) => [k, `${v.icon} ${v.label}`]) })}
-      ${select({ label: '分類', name: 'categoryId', value: d.categoryId, options: cats, required: true })}
+      ${select({ label: '重複', name: 'repeat', value: d.repeat, options: Object.entries(TASK_REPEAT), half: true })}
+      ${select({ label: '優先程度', name: 'priority', value: d.priority, options: Object.entries(PRIORITY).map(([k, v]) => [k, `${v.icon} ${v.label}`]), half: true })}
+      ${select({ label: '分類', name: 'categoryId', value: d.categoryId, options: cats })}
       ${personal ? html`<input type="hidden" name="visibility" value="group">` : radios({ legend: '誰看得到', name: 'visibility', value: d.visibility, options: [['group', VISIBILITY.group.label, ''], ['private', VISIBILITY.private.label, '只能指派給自己']] })}
       ${linkPicker(repo, gid, d.links, task && { type: 'task', id: task.id })}`, {
       open: !!(d.description || d.repeat !== 'none' || d.priority !== 'medium' || d.visibility === 'private' || d.links?.length),
@@ -590,19 +723,19 @@ export function openTaskForm(ctx, { gid, task = null, dueDate = null }) {
   };
   const canEdit = !editing || repo.canEdit(task, 'task');
   if (editing && !canEdit) return openTaskReadOnly(ctx, task);
-  openDialog({
+  const dlg = openDialog({
     title: editing ? '編輯待辦' : '新增待辦',
-    subtitle: editing ? `${task.status === 'done' ? '✓ 已完成' : '未完成'}・由 ${repo.userName(task.createdBy)} 建立` : '',
-    body: taskBody(repo, state.gid, d, { editing, task }),
+    subtitle: editing ? `${task.status === 'done' ? '已完成・' : ''}由 ${repo.userName(task.createdBy)} 建立` : spacePicker(repo, state.gid),
+    body: taskBody(repo, state.gid, d, { task }),
+    quiet: editing,
     footer: editing ? html`${repo.canDelete(task) ? html`<button type="button" class="btn btn-ghost btn-danger-text" data-dlg="delete">${icon('trash', { size: 16 })} 刪除</button>` : ''}
       <button type="button" class="btn btn-ghost" data-dlg="toggle">${task.status === 'done' ? '重新開啟' : '✓ 標記完成'}</button>` : '',
     onChange: (e, api) => {
       if (e.target.matches('[data-space-picker]')) {
         const nd = readTask(new FormData(api.form));
-        state.gid = e.target.value; nd.assigneeId = repo.currentUser().id; nd.links = []; nd.categoryId = null;
-        nd.categoryId = repo.listCategories(state.gid, 'task')[0]?.id;
-        api.setBody(taskBody(repo, state.gid, nd, { editing, task }));
-        api.el.querySelector('[data-space-picker]').focus();
+        state.gid = e.target.value; nd.assigneeId = repo.currentUser().id; nd.links = [];
+        nd.categoryId = sameCategory(repo, state.gid, 'task', nd.categoryId) || repo.listCategories(state.gid, 'task')[0]?.id;
+        api.setBody(taskBody(repo, state.gid, nd, { task }));
       }
     },
     actions: {
@@ -616,11 +749,12 @@ export function openTaskForm(ctx, { gid, task = null, dueDate = null }) {
       const data = readTask(fd);
       if (editing) { repo.updateTask(task.id, data); toast('已儲存變更'); } else {
         const t = repo.createTask(state.gid, data);
-        toast(t.assigneeId && t.assigneeId !== repo.currentUser().id ? `已新增待辦，並在站內通知 ${repo.userName(t.assigneeId)}` : '已新增待辦');
+        toast(t.assigneeId && t.assigneeId !== repo.currentUser().id ? `已新增待辦「${t.title}」，並通知${repo.userName(t.assigneeId)}` : `已新增待辦「${t.title}」`);
       }
       return true;
     },
   });
+  wireLinks(dlg, repo, () => state.gid);
 }
 function openTaskReadOnly(ctx, task) {
   const { repo } = ctx;
@@ -653,14 +787,18 @@ export function openShoppingForm(ctx, { gid, item = null }) {
   const { repo } = ctx;
   const editing = !!item;
   const state = { gid: item?.groupId || gid };
-  const body = (g, d) => html`<div class="form-grid">${spacePicker(repo, g, !editing, 'all')}
-    ${field({ label: '品項', name: 'name', value: d.name, required: true, placeholder: '例如：鮮奶', attrs: 'maxlength="40" autocomplete="off"' })}
-    ${field({ label: '數量', name: 'qty', value: d.qty, placeholder: '例如：2 瓶', attrs: 'maxlength="20"' })}
-    ${repo.getSpace(g).kind === 'personal' ? '' : select({ label: '誰去買', name: 'assigneeId', value: d.assigneeId || '', options: [['', '誰有空誰買'], ...membersOf(repo, g).map((u) => [u.id, u.name])] })}
-    ${field({ label: '備註', name: 'note', value: d.note, placeholder: '例如：低脂', attrs: 'maxlength="100"' })}</div>`;
+  const body = (g, d) => {
+    const shared = repo.getSpace(g).kind !== 'personal';
+    return html`<div class="form-grid">
+    ${field({ label: '要買什麼', name: 'name', value: d.name, required: true, wide: true, placeholder: '例如：鮮奶', attrs: 'maxlength="40" autocomplete="off"' })}
+    ${field({ label: '數量', name: 'qty', value: d.qty, half: shared, placeholder: '例如：2 瓶', attrs: 'maxlength="20" autocomplete="off"' })}
+    ${shared ? select({ label: '誰去買', name: 'assigneeId', value: d.assigneeId || '', half: true, options: [['', '誰有空誰買'], ...membersOf(repo, g).map((u) => [u.id, personName(u, repo.currentUser().id)])] }) : ''}
+    ${field({ label: '備註', name: 'note', value: d.note, wide: true, placeholder: '例如：低脂', attrs: 'maxlength="100" autocomplete="off"' })}</div>`;
+  };
   const d0 = item || { name: '', qty: '', assigneeId: '', note: '' };
   openDialog({
-    title: editing ? '編輯採買項目' : '新增採買項目', body: body(state.gid, d0),
+    title: editing ? '編輯採買項目' : '新增採買項目', subtitle: editing ? '' : spacePicker(repo, state.gid), body: body(state.gid, d0),
+    quiet: editing,
     footer: editing && repo.canDelete(item) ? html`<button type="button" class="btn btn-ghost btn-danger-text" data-dlg="delete">${icon('trash', { size: 16 })} 刪除</button>` : '',
     actions: {
       delete: async (b, api) => {
@@ -681,11 +819,11 @@ export function openShoppingForm(ctx, { gid, item = null }) {
 }
 
 // ═════════ 資料卡 ═════════
-function infoBody(repo, gid, d, { editing, card }) {
+function infoBody(repo, gid, d, { card }) {
   const personal = repo.getSpace(gid).kind === 'personal';
-  return html`<div class="form-grid">${spacePicker(repo, gid, !editing)}
-    ${select({ label: '類型', name: 'type', value: d.type, options: Object.entries(INFO_TYPES).map(([k, v]) => [k, `${v.icon} ${v.label}`]) })}
+  return html`<div class="form-grid">
     ${field({ label: '標題', name: 'title', value: d.title, required: true, placeholder: '例如：冷氣保固', attrs: 'maxlength="40" autocomplete="off"' })}
+    ${select({ label: '類型', name: 'type', value: d.type, options: Object.entries(INFO_TYPES).map(([k, v]) => [k, `${v.icon} ${v.label}`]) })}
     ${textarea({ label: '內容', name: 'content', value: d.content, rows: 4, max: 2000, placeholder: '地址、電話、訂位代號、保固資訊等' })}
     ${personal ? html`<input type="hidden" name="visibility" value="private">` : radios({
       legend: '誰看得到', name: 'visibility', value: d.visibility, inline: false,
@@ -712,8 +850,9 @@ export function openInfoForm(ctx, { gid, card = null }) {
   const added = new Set();
   let saved = null;
   const d0 = card || { type: 'other', title: '', content: '', dueDate: '', visibility: 'private', sensitive: true, attachmentIds: [], links: [] };
-  openDialog({
-    title: editing ? '編輯資料卡' : '新增資料卡', body: infoBody(repo, state.gid, d0, { editing, card }),
+  const dlg = openDialog({
+    title: editing ? '編輯資料卡' : '新增資料卡', subtitle: editing ? '' : spacePicker(repo, state.gid), body: infoBody(repo, state.gid, d0, { card }),
+    quiet: editing,
     onChange: async (e, api) => {
       const t = e.target;
       if (t.matches('[data-attach]')) { handleAttach(e, api, repo, state.gid, added); return; }
@@ -721,8 +860,7 @@ export function openInfoForm(ctx, { gid, card = null }) {
         const d = readInfo(new FormData(api.form));
         cleanupAttachments(repo, added, []); added.clear();
         state.gid = t.value; d.attachmentIds = []; d.links = []; d.visibility = 'private';
-        api.setBody(infoBody(repo, state.gid, d, { editing, card }));
-        api.el.querySelector('[data-space-picker]').focus();
+        api.setBody(infoBody(repo, state.gid, d, { card }));
       }
       if (t.name === 'visibility' && t.value === 'group' && api.form.elements.sensitive?.checked) {
         const ok = await confirmDialog({ title: '要讓所有成員都看得到嗎？', message: '這筆資料標記為敏感資訊。改為「所有成員」後，群組內每個人都能看到內容。', confirmLabel: '確定公開給成員' });
@@ -733,11 +871,12 @@ export function openInfoForm(ctx, { gid, card = null }) {
     onSubmit: (fd) => {
       const data = readInfo(fd);
       saved = editing ? repo.updateInfo(card.id, data) : repo.createInfo(state.gid, data);
-      toast(`已儲存「${saved.title}」・可見範圍：${VISIBILITY[saved.visibility].label}`);
+      toast(`已儲存「${saved.title}」（${VISIBILITY[saved.visibility].label}看得到）`);
       return true;
     },
     onClose: () => cleanupAttachments(repo, added, saved ? saved.attachmentIds : []),
   });
+  wireLinks(dlg, repo, () => state.gid);
 }
 export function openInfoDetail(ctx, card) {
   const { repo } = ctx;
@@ -773,7 +912,8 @@ export function openGroupForm(ctx, { group = null, onCreated } = {}) {
   const g = group || { name: '', icon: '🏠', color: 'teal', purpose: 'family', description: '' };
   openDialog({
     title: editing ? '編輯群組' : '建立新群組',
-    subtitle: editing ? '' : '你會成為這個群組的管理員。建立後可以產生邀請連結，邀請其他人加入。',
+    subtitle: editing ? '' : '建立後就能邀請家人、朋友加入',
+    quiet: editing,
     body: html`<div class="form-grid">
       ${field({ label: '群組名稱', name: 'name', value: g.name, required: true, placeholder: '例如：家庭、室友、日本旅行', attrs: 'maxlength="20" autocomplete="off"' })}
       ${select({ label: '用途', name: 'purpose', value: g.purpose, options: Object.entries(PURPOSES) })}

@@ -1,7 +1,7 @@
 // 資料存取層：UI 只透過這裡讀寫資料。每次讀寫都會檢查「目前使用者是否為群組成員」與「可見範圍」。
 // 注意：這是單機示範版，權限檢查在前端執行；正式產品必須在伺服器端再做一次同樣的檢查。
 import {
-  addDays, addMonthsClamp, addMonthStr, fmtShort, isValidDate, isValidTime, nowParts, taipeiToEpoch, diffDays,
+  addDays, addMonthsClamp, addMonthStr, fmtShort, isValidDate, isValidTime, monthEnd, monthOf, nowParts, taipeiToEpoch, diffDays,
 } from '../lib/dates.js?v=fbe633cf92';
 import { CURRENCIES, BASE_CURRENCY, convertToBase, formatMoney, parseAmount } from '../lib/money.js?v=fbe633cf92';
 import { expandEvent, isOccurrence, FREQ_LABEL } from './recurrence.js?v=fbe633cf92';
@@ -636,7 +636,7 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
       return commit(() => {
         const s = { id: uid('st'), groupId: gid, fromUserId, toUserId, amount: amt.value, note: n, status: 'active', createdBy: me(), createdAt: iso(), cancelledAt: null, cancelledBy: null };
         state.settlements.push(s);
-        log(gid, `${userName(me())} 標記 ${userName(fromUserId)} → ${userName(toUserId)} ${formatMoney(s.amount)} 已結清（僅為紀錄，App 未進行任何付款）`, { refType: 'settlement', refId: s.id, notify: [fromUserId, toUserId] });
+        log(gid, `${userName(me())} 標記 ${userName(fromUserId)} → ${userName(toUserId)} ${formatMoney(s.amount)} 已結清`, { refType: 'settlement', refId: s.id, notify: [fromUserId, toUserId] });
         return s;
       });
     },
@@ -763,8 +763,7 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
           t.status = 'done'; t.completedAt = iso(); t.completedBy = me();
           let next = null;
           if (t.repeat !== 'none' && t.dueDate) {
-            const nextDue = t.repeat === 'daily' ? addDays(t.dueDate, 1) : t.repeat === 'weekly' ? addDays(t.dueDate, 7) : addMonthsClamp(t.dueDate, 1);
-            next = { ...t, id: uid('tk'), dueDate: nextDue, status: 'open', completedAt: null, completedBy: null, createdAt: iso(), updatedAt: iso(), spawnedNextId: null, spawnedFrom: t.id };
+            next = { ...t, id: uid('tk'), dueDate: nextDueDate(t), status: 'open', completedAt: null, completedBy: null, createdAt: iso(), updatedAt: iso(), spawnedNextId: null, spawnedFrom: t.id };
             state.tasks.push(next);
             t.spawnedNextId = next.id;
           }
@@ -976,7 +975,7 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
       const pick = (coll) => state[coll].filter((r) => gids.has(r.groupId) && canSee(r));
       const users = new Set(state.members.filter((m) => gids.has(m.groupId)).map((m) => m.userId));
       return {
-        exportedAt: iso(), app: '一起生活（本機示範版）', schemaVersion: SCHEMA_VERSION, me: api.currentUser(),
+        exportedAt: iso(), app: api.mode() === 'cloud' ? '一起生活' : '一起生活（資料只在這台裝置）', schemaVersion: SCHEMA_VERSION, me: api.currentUser(),
         users: state.users.filter((u) => users.has(u.id)),
         groups: state.groups.filter((g) => gids.has(g.id)),
         members: state.members.filter((m) => gids.has(m.groupId)),
@@ -989,6 +988,24 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
     },
     storageBytes: () => store.bytes(),
   };
+
+  /**
+   * 重複待辦的下一次：原期限之後、而且在今天之後的第一次（拖了幾天才完成，下一次不會又排在過去）。
+   * 每月重複以「幾號」為準：31 號的待辦遇到小月會提前到月底，下個大月要回到 31 號，不能就此變成 28 號。
+   */
+  function nextDueDate(t) {
+    const after = t.dueDate > today() ? t.dueDate : today();
+    if (t.repeat === 'daily') return addDays(after, 1);
+    if (t.repeat === 'weekly') return addDays(t.dueDate, (Math.floor(diffDays(t.dueDate, after) / 7) + 1) * 7);
+    const day = (s) => Number(s.slice(8));
+    const prev = t.spawnedFrom && state.tasks.find((x) => x.id === t.spawnedFrom);
+    const clamped = t.dueDate === monthEnd(monthOf(t.dueDate)) && prev?.repeat === 'monthly' && prev.dueDate && day(prev.dueDate) > day(t.dueDate);
+    const anchor = clamped ? prev.dueDate : t.dueDate;
+    for (let n = 1; ; n++) {
+      const d = addMonthsClamp(anchor, n);
+      if (d > after) return d;
+    }
+  }
 
   // ───────── 欄位正規化與驗證 ─────────
   function normalizeEvent(gid, d, existing) {
@@ -1068,14 +1085,17 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
     }
     if (!isValidDate(d.date)) errors.date = '請選擇日期';
     checkCategory(gid, type, d.categoryId, errors);
+    // 編輯舊帳時，當時的付款人、分攤的人就算後來離開群組，也要能保留，不能被迫改成別人
+    const before = (existing?.splits || []).map((s) => s.userId);
     if (!d.payerId) errors.payerId = type === 'income' ? '請選擇收款人' : '請選擇付款人';
-    else checkMember(gid, d.payerId, errors, 'payerId', type === 'income' ? '收款人' : '付款人');
+    else if (d.payerId !== existing?.payerId) checkMember(gid, d.payerId, errors, 'payerId', type === 'income' ? '收款人' : '付款人');
     const note = textField(errors, 'note', d.note, { label: '備註', max: 500 });
     const attachmentIds = checkAttachments(gid, d.attachmentIds, errors);
     const links = normalizeLinks(gid, d.links, existing && { type: 'transaction', id: existing.id }, errors);
     let splits = []; let splitMethod = null;
     if (type === 'expense' && amt.ok && !errors.currency) {
-      const ids = memberIds(gid);
+      const now = memberIds(gid);
+      const ids = [...now, ...before.filter((u) => !now.includes(u))];
       splitMethod = group(gid).kind === 'personal' ? 'equal' : (d.splitMethod || 'equal');
       const custom = {};
       if (splitMethod === 'custom') {
@@ -1086,8 +1106,13 @@ export function createRepo({ store, clock = () => new Date(), buildSeed = null }
         }
       }
       if (!Object.keys(errors).some((k) => k.startsWith('custom_'))) {
-        const r = buildSplits({ total: amt.value, currency, method: splitMethod, memberIds: ids, selectedIds: d.selectedIds || [], customAmounts: custom });
+        const r = buildSplits({ total: amt.value, currency, method: splitMethod, memberIds: splitMethod === 'equal' ? now : ids, selectedIds: d.selectedIds || [], customAmounts: custom });
         if (!r.ok) errors.splits = r.error; else splits = r.splits;
+        // 平均分攤的帳，金額和參與的人都沒變：沿用原本的分攤（除不盡多出來的 1 元不會因為改個備註就換人）
+        const untouched = r.ok && before.length && splitMethod !== 'custom' && existing.splitMethod !== 'custom'
+          && existing.amount === amt.value && existing.currency === currency
+          && splits.length === before.length && splits.every((s) => before.includes(s.userId));
+        if (untouched) splits = existing.splits;
       }
     }
     fail(errors, errors.splits && Object.keys(errors).length === 1 ? errors.splits : '請修正標示的欄位');

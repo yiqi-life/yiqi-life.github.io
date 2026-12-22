@@ -1,6 +1,6 @@
 // 應用程式外殼：路由、版面、群組切換、事件委派、站內通知與提醒。
 import { html, render as toHTML } from '../lib/html.js?v=fbe633cf92';
-import { fmtDateTime, monthOf, relativeDay } from '../lib/dates.js?v=fbe633cf92';
+import { fmtDate, fmtDateTime, monthOf, relativeDay } from '../lib/dates.js?v=fbe633cf92';
 import { createRepo } from '../data/repo.js?v=fbe633cf92';
 import { createStore, MemoryStorage } from '../data/store.js?v=fbe633cf92';
 import { buildSeed } from '../data/seed.js?v=fbe633cf92';
@@ -11,7 +11,7 @@ import {
   openEventForm, openEventDetail, openTxForm, openTxDetail, openTaskForm, openShoppingForm, openInfoForm, openGroupForm, toggleTaskWithFeedback, openLinked,
 } from './forms.js?v=fbe633cf92';
 import { openQuickSay } from './quick-say.js?v=fbe633cf92';
-import { occFromKey } from './views/shared.js?v=fbe633cf92';
+import { occFromKey, activityText } from './views/shared.js?v=fbe633cf92';
 import * as overview from './views/overview.js?v=fbe633cf92';
 import * as calendar from './views/calendar.js?v=fbe633cf92';
 import * as money from './views/money.js?v=fbe633cf92';
@@ -92,7 +92,7 @@ const more = {
   render: (ctx) => html`<div class="page-head"><div><h1 class="page-title" tabindex="-1">更多</h1></div></div>
     <ul class="more-list card">${[['groups', 'users', '群組', '成員、邀請、權限與分類'], ['vault', 'folder', '重要資料', '地址、聯絡、訂位、保固'], ['settings', 'settings', '設定', '個人資料、提醒、隱私、匯出']].map(([r, ic, t, s]) => html`
       <li><a href="#/${r}" class="more-item">${icon(ic)}<span><strong>${t}</strong><small>${s}</small></span>${icon('chevronR', { size: 18 })}</a></li>`)}
-      <li><button type="button" class="more-item" data-action="open-notifications">${icon('bell')}<span><strong>站內通知</strong><small>${ctx.repo.unreadCount()} 則未讀</small></span>${icon('chevronR', { size: 18 })}</button></li></ul>`,
+      <li><button type="button" class="more-item" data-action="open-notifications">${icon('bell')}<span><strong>通知</strong><small>${ctx.repo.unreadCount() ? `${ctx.repo.unreadCount()} 則新的` : '家人新增或修改了什麼'}</small></span>${icon('chevronR', { size: 18 })}</button></li></ul>`,
 };
 const VIEWS = { overview, calendar, money, tasks, vault, groups, settings, more };
 const NAV = [
@@ -159,7 +159,7 @@ function layout(content, space, me) {
       ${spaceButton(space, 'side')}
       <nav aria-label="主要頁面"><ul class="side-nav">${NAV.map(([r, ic, l]) => html`<li><a href="#/${r}" class="nav-link ${ui.route === r ? 'on' : ''}" ${ui.route === r ? html`aria-current="page"` : ''}>${icon(ic)}<span>${l}</span></a></li>`)}</ul></nav>
       <div class="side-foot">
-        <button type="button" class="nav-link" data-action="open-notifications">${icon('bell')}<span>站內通知</span>${unread ? html`<span class="count-badge">${unread}<span class="sr-only"> 則未讀</span></span>` : ''}</button>
+        <button type="button" class="nav-link" data-action="open-notifications">${icon('bell')}<span>通知</span>${unread ? html`<span class="count-badge">${unread}<span class="sr-only"> 則未讀</span></span>` : ''}</button>
         <a href="#/settings" class="me-link">${avatar(me, { size: 30 })}<span><strong>${me.name}</strong><small>${isCloud() ? '雲端同步・免密碼帳號' : demo ? '示範模式・未登入' : '本機帳號・未登入'}</small></span></a>
       </div>
     </aside>
@@ -169,11 +169,11 @@ function layout(content, space, me) {
         <div class="top-actions">
           ${isCloud() ? syncPill(store.status) : ''}
           ${space.archived ? '' : html`<button type="button" class="btn btn-primary btn-sm desk-only" data-action="quick-add">${icon('plus', { size: 16 })} 新增</button>`}
-          <button type="button" class="icon-btn bell" data-action="open-notifications" aria-label="站內通知${unread ? `，${unread} 則未讀` : ''}">${icon('bell')}${unread ? html`<span class="dot-badge" aria-hidden="true">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
+          <button type="button" class="icon-btn bell" data-action="open-notifications" aria-label="通知${unread ? `，${unread} 則未讀` : ''}">${icon('bell')}${unread ? html`<span class="dot-badge" aria-hidden="true">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
           <a href="#/settings" class="mob-only me-mini" aria-label="設定與個人資料">${avatar(me, { size: 30 })}</a>
         </div>
       </header>
-      ${demo || storageWarning ? html`<div class="mode-banner" role="note">${icon('info', { size: 16 })}<span>${storageWarning || html`<strong>示範模式</strong>：未登入、未同步，資料只存在這個瀏覽器。你目前的身分是「${me.name}」。`} <a href="#/settings">了解限制</a></span></div>` : ''}
+      ${demo || storageWarning ? html`<div class="mode-banner" role="note">${icon('info', { size: 16 })}<span>${storageWarning || html`<strong>示範模式</strong>：資料只存在這個瀏覽器，你現在是「${me.name}」。`} <a href="#/settings">說明</a></span></div>` : ''}
       ${space.archived ? html`<div class="mode-banner archived" role="note">${icon('archive', { size: 16 })}<span>「${space.name}」已封存，內容為唯讀。${space.role === 'admin' ? html`<button type="button" class="link-btn inline" data-action="unarchive" data-id="${space.id}">取消封存</button>` : '只有管理員可以取消封存。'}</span></div>` : ''}
       <main id="main" tabindex="-1" class="main">${content}</main>
     </div>
@@ -261,12 +261,35 @@ function errorScreen(err) {
 let pending = false;
 function scheduleRender() { if (!pending) { pending = true; queueMicrotask(() => { pending = false; renderNow(); }); } }
 
+const THEME_KEY = 'yiqi-theme'; // index.html 會先讀這個，打開 App 時才不會先閃一下白色
 function applyTheme(theme) {
   const root = document.documentElement;
+  try { if (localStorage.getItem(THEME_KEY) !== theme) localStorage.setItem(THEME_KEY, theme); } catch { /* 不能存就算了 */ }
   if (theme === 'light' || theme === 'dark') root.dataset.theme = theme; else delete root.dataset.theme;
   // 手機最上方狀態列的顏色跟著深淺色
   const dark = theme === 'dark' || (theme !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#121214' : '#fbf5ec');
+}
+
+// 過了午夜（或換了月份）：還停在「今天」「這個月」的畫面要跟著往前；使用者自己翻到別的日子時不動
+let lastToday = null;
+function followToday(today) {
+  if (lastToday && lastToday !== today) {
+    if (ui.month === monthOf(lastToday)) ui.month = monthOf(today);
+    if (ui.cal.selected === lastToday) {
+      ui.cal.selected = today;
+      if (ui.cal.cursor === lastToday) ui.cal.cursor = today;
+    }
+  }
+  lastToday = today;
+}
+// 重畫時記住使用者展開或收起了哪些區塊（data-keep）；換頁或換空間才恢復預設
+let keptPage = '';
+function keepFolds(root) {
+  const page = `${ui.route}|${ui.spaceId}|${ui.groupId}`;
+  const open = page === keptPage ? new Map([...root.querySelectorAll('details[data-keep]')].map((d) => [d.dataset.keep, d.open])) : new Map();
+  keptPage = page;
+  return () => root.querySelectorAll('details[data-keep]').forEach((d) => { if (open.has(d.dataset.keep)) d.open = open.get(d.dataset.keep); });
 }
 
 function renderNow() {
@@ -285,13 +308,16 @@ function renderNow() {
   applyTheme(prefs.theme);
   document.documentElement.style.setProperty('--accent', colorValue(space.color)); // 對話框在 .shell 外，也要套用群組主題色
   Object.assign(ctx, { space, me, prefs, today: repo.today() });
+  followToday(ctx.today);
   ui.month ||= monthOf(ctx.today);
   const view = VIEWS[ui.route] || overview;
   let content;
   try { content = view.render(ctx); } catch (e) {
     content = html`<div class="card">${empty({ icon: '⚠️', title: '這個頁面暫時無法顯示', text: errorMessage(e) })}</div>`;
   }
+  const restoreFolds = keepFolds(root);
   root.innerHTML = toHTML(layout(content, space, me));
+  restoreFolds();
   ctx.flash = null;
   document.title = `${view.title}・${space.name}｜一起生活`;
   if (focusSel) {
@@ -404,7 +430,7 @@ function openSwitcher() {
     <span class="g-icon" aria-hidden="true">${s.icon}</span><span class="g-text"><strong>${s.name}</strong><small>${s.kind === 'personal' ? '個人空間・只有你看得到' : `${PURPOSES[s.purpose]}・${s.memberCount} 位成員・${s.role === 'admin' ? '管理員' : '一般成員'}`}</small></span>
     ${s.id === ui.spaceId ? html`<span class="tag tag-accent">目前</span>` : ''}</button></li>`;
   openDialog({
-    title: '切換空間', subtitle: '每個空間的行程、帳目、待辦與資料彼此獨立。', hideSubmit: true, size: 'modal-sm',
+    title: '切換空間', hideSubmit: true, size: 'modal-sm',
     body: html`<ul class="switch-list">${active.map(item)}</ul>${archived.length ? html`<h3 class="sub-head">已封存</h3><ul class="switch-list">${archived.map(item)}</ul>` : ''}`,
     footer: html`<button type="button" class="btn btn-ghost btn-sm" data-dlg="join">${isCloud() ? '用邀請連結加入' : '用邀請碼加入'}</button><button type="button" class="btn btn-secondary btn-sm" data-dlg="new">${icon('plus', { size: 16 })} 建立群組</button>`,
     actions: {
@@ -417,12 +443,14 @@ function openSwitcher() {
 function openQuickAdd() {
   if (!requireWritableSpace()) return;
   const s = ctx.space;
-  const opts = [['event', 'calendar', '行程'], ['expense', 'wallet', '支出'], ['income', 'wallet', '收入'], ['task', 'check', '待辦'], ['shop', 'cart', '採買項目'], ['info', 'folder', '資料卡']];
+  // 在行事曆點了某一天再按＋：新增的行程就放在那一天
+  const date = ui.route === 'calendar' && ui.cal.view === 'month' && ui.cal.selected !== ctx.today ? ui.cal.selected : null;
+  const opts = [['event', 'calendar', '行程'], ['expense', 'wallet', '支出'], ['income', 'wallet', '收入'], ['task', 'check', '待辦'], ['shop', 'cart', '採買'], ['info', 'folder', '資料卡']];
   openDialog({
-    title: '要新增什麼？', subtitle: html`預設存到 ${s.icon} ${s.name}，表單中可以改選其他空間。`, hideSubmit: true, size: 'modal-sm',
+    title: '要新增什麼？', subtitle: html`存到 ${s.icon} ${s.name}${date ? `・行程放在 ${fmtDate(date)}` : ''}`, hideSubmit: true, size: 'modal-sm',
     body: html`<button type="button" class="say-entry" data-dlg="add" data-k="say">${icon('mic', { size: 22 })}<span><strong>說一句話新增</strong><small>例如「12月水費500元」「明天晚上7點全家吃飯」</small></span></button>
       <div class="quick-grid">${opts.map(([k, ic, l]) => html`<button type="button" class="quick" data-dlg="add" data-k="${k}">${icon(ic)}<span>${l}</span></button>`)}</div>`,
-    actions: { add: (b, api) => { api.close(null); quickAdd(b.dataset.k); } },
+    actions: { add: (b, api) => { api.close(null); quickAdd(b.dataset.k, { date }); } },
   });
 }
 function quickAdd(k, extra = {}) {
@@ -466,19 +494,17 @@ function openFromNotification(link) {
 
 function openNotifications() {
   const list = repo.listNotifications();
-  const unread = repo.unreadCount();
-  const body = () => html`<p class="notice small">${icon('info', { size: 14 })} ${isCloud()
-    ? html`這裡記錄家人新增或修改的內容，要<strong>打開 App 才看得到</strong>。記帳與行程提醒可以在「設定 › 提醒與通知」開啟手機通知。`
-    : html`站內通知只存在這台裝置的示範資料中，<strong>沒有寄出 Email、簡訊或推播</strong>。`}</p>
-    ${list.length ? html`<ul class="notif-list">${list.map((n) => html`<li class="${n.read ? '' : 'unread'}">
-      <span class="g-chip" style="--gc:${colorValue(n.group.color)}">${n.group.icon} ${n.group.name}</span>
-      ${n.refType && ['event', 'transaction', 'task', 'info'].includes(n.refType) ? html`<button type="button" class="link-btn" data-dlg="open" data-type="${n.refType}" data-id="${n.refId}">${n.text}</button>` : html`<span>${n.text}</span>`}
-      <time class="muted small">${fmtDateTime(n.at)}${n.read ? '' : '・未讀'}</time></li>`)}</ul>` : empty({ icon: '🔔', title: '沒有通知', text: '有人邀請你參加行程、新增分攤或指派待辦時，會出現在這裡。' })}`;
+  const fresh = list.filter((n) => !n.read).length;
+  const many = new Set(list.map((n) => n.groupId)).size > 1; // 只有一個群組時，不用每一則都寫是哪個群組
   openDialog({
-    title: '站內通知', subtitle: unread ? `${unread} 則未讀` : '全部已讀', hideSubmit: true, body: body(),
-    footer: unread ? html`<button type="button" class="btn btn-secondary btn-sm" data-dlg="readall">全部標為已讀</button>` : '',
+    title: '通知', subtitle: fresh ? `${fresh} 則新的` : '', hideSubmit: true,
+    body: list.length ? html`<ul class="notif-list">${list.map((n) => {
+      const link = ['event', 'transaction', 'task', 'info'].includes(n.refType);
+      return html`<li class="${n.read ? '' : 'unread'}">
+      ${link ? html`<button type="button" class="notif-text" data-dlg="open" data-type="${n.refType}" data-id="${n.refId}">${activityText(n)}</button>` : html`<span class="notif-text">${activityText(n)}</span>`}
+      <span class="notif-meta">${n.read ? '' : html`<span class="tag tag-accent">新</span> `}${many ? `${n.group.icon} ${n.group.name}・` : ''}${fmtDateTime(n.at)}</span></li>`;
+    })}</ul>` : empty({ icon: '🔔', title: '沒有通知', text: '有人邀請你參加行程、新增分攤或指派待辦時，會出現在這裡。' }),
     actions: {
-      readall: (b, api) => { if (attempt(() => repo.markAllRead(), '已全部標為已讀').ok) api.close(null); },
       open: (b, api) => {
         api.close(null);
         try {
@@ -489,6 +515,7 @@ function openNotifications() {
       },
     },
   });
+  if (repo.unreadCount()) attempt(() => repo.markAllRead()); // 打開看過就算已讀（新的那幾則在這次仍會標示「新」）
 }
 
 const GLOBAL_ACTIONS = {
@@ -507,7 +534,7 @@ const GLOBAL_ACTIONS = {
   'toggle-task': (el) => toggleTaskWithFeedback(ctx, el.dataset.id),
   rsvp: (el) => attempt(() => repo.respondEvent(el.dataset.id, el.dataset.status), el.dataset.status === 'accepted' ? '已回覆：參加' : '已回覆：不參加'),
   go: (el) => go(el.dataset.route, { tab: el.dataset.tab }),
-  'start-demo': () => { if (attempt(() => repo.initDemo()).ok) { ui.spaceId = null; toast('已載入示範資料，歡迎體驗！'); location.hash = '#/overview'; scheduleRender(); } },
+  'start-demo': () => { if (attempt(() => repo.initDemo()).ok) { ui.spaceId = null; toast('已載入示範資料，歡迎體驗！'); location.hash = '#/overview'; scheduleRender(); window.scrollTo(0, 0); } },
   'wipe-broken': () => { try { repo.clearAll(); } catch (e) { toast(errorMessage(e), { type: 'error' }); } },
   unarchive: (el) => attempt(() => repo.unarchiveGroup(el.dataset.id), '已取消封存'),
   'sync-retry': () => {
@@ -572,6 +599,13 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   try { fn(el, ctx, e); } catch (err) { toast(errorMessage(err), { type: 'error' }); }
 });
+// 篩選面板：點到外面或按 Esc 就收起來
+const closePops = (keep) => document.querySelectorAll('details.pop[open]').forEach((d) => { if (!keep || !d.contains(keep)) d.open = false; });
+document.addEventListener('click', (e) => closePops(e.target));
+document.addEventListener('keydown', (e) => {
+  const pop = e.key === 'Escape' && document.querySelector('details.pop[open]');
+  if (pop) { closePops(); pop.querySelector('summary').focus(); }
+});
 document.addEventListener('change', (e) => {
   const el = e.target.closest('[data-change]');
   if (!el || !document.getElementById('app').contains(el)) return;
@@ -609,7 +643,11 @@ window.addEventListener('hashchange', onRoute);
 if (isCloud()) {
   store.onStatus(updateSyncPill);
   store.onRevert = () => repo.reloadFromStore();
-  store.onError = (e) => toast(`${e.message}。畫面已還原為雲端上的最新資料。`, { type: 'error', duration: 9000 });
+  // names：沒有存成功的是哪幾筆（其他內容照常送出）
+  store.onError = (e, names = []) => {
+    const what = names[0] ? `「${names[0]}」${names.length > 1 ? `等 ${names.length} 筆` : ''}` : '剛才的變更';
+    toast(`${what}沒有存進雲端：${e.message.replace(/。$/, '')}。畫面已還原成雲端上的資料，其他內容不受影響。`, { type: 'error', duration: 12000 });
+  };
   cloud.subscribeRealtime(store).catch(() => { /* 即時同步失敗時，仍可手動點同步狀態重新載入 */ });
   window.addEventListener('beforeunload', (e) => { if (store.hasPending) { e.preventDefault(); e.returnValue = ''; } });
   const open = session.get(OPEN_SPACE_KEY);
@@ -667,6 +705,11 @@ const BACK_TO_OVERVIEW_MS = 3 * 60 * 1000;
 let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : null;
 function backToOverview() {
   if (document.querySelector('dialog[open]') || !repo.isReady() || /^#\/?(join|device)\//.test(location.hash)) return;
+  // 上次翻到的月份、篩選也回到預設，免得以為資料不見了
+  ui.month = null;
+  Object.assign(ui.cal, { cursor: null, selected: null, listMode: 'upcoming', filters: { categoryId: '', memberId: '', status: 'all' } });
+  Object.assign(ui.money, { tab: 'list', filters: { type: '', categoryId: '', payerId: '', memberId: '' } });
+  Object.assign(ui.tasks, { filters: { assigneeId: '', due: 'all', status: 'open' } });
   if (location.hash !== '#/overview') { location.hash = '#/overview'; window.scrollTo(0, 0); }
 }
 document.addEventListener('visibilitychange', () => {

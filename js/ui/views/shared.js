@@ -10,6 +10,9 @@ export function pageHead(title, sub = '', actions = '') {
   return html`<div class="page-head"><div><h1 class="page-title" tabindex="-1">${title}</h1>${sub ? html`<p class="page-sub">${sub}</p>` : ''}</div>${actions ? html`<div class="page-actions">${actions}</div>` : ''}</div>`;
 }
 
+/** 通知與動態的文字：以前存下來的紀錄，金額也統一寫成「$ 3,115」 */
+export const activityText = (a) => String(a.text).replace('（僅為紀錄，App 未進行任何付款）', '').replace(/(?:NT)?\$\s?(?=\d)/g, '$\u00a0');
+
 export function monthNav(ym, action) {
   return html`<div class="month-nav" role="group" aria-label="切換月份">
     <button type="button" class="icon-btn" data-action="${action}" data-d="-1" aria-label="上個月">${icon('chevronL')}</button>

@@ -7,10 +7,22 @@ let fid = 0;
 const nextId = (name) => `f_${String(name).replace(/[^\w-]/g, '')}_${++fid}`;
 
 // ───────── 提示訊息（aria-live） ─────────
-export function toast(message, { type = 'success', actionLabel, onAction, duration = 5000 } = {}) {
-  const region = document.getElementById('toasts');
+// 對話框開著時，對話框以外的東西會被蓋住、也按不到，所以提示要放進最上層的對話框裡
+const topLayer = () => [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+const MAX_TOASTS = 3;
+/** key：同一類的提示只留最新一則（連續打勾時才不會疊滿畫面）；一般的「已儲存」類提示預設互相取代 */
+export function toast(message, { type = 'success', actionLabel, onAction, duration = 5000, key = type === 'success' ? 'done' : '' } = {}) {
+  let region = document.getElementById('toasts');
+  if (!region) { region = document.createElement('div'); region.id = 'toasts'; region.className = 'toasts'; region.setAttribute('aria-live', 'polite'); }
+  const layer = topLayer();
+  if (region.parentNode !== layer) layer.appendChild(region);
+  if (key) region.querySelectorAll(`.toast[data-key="${key}"]`).forEach((t) => t.remove());
+  const shown = [...region.querySelectorAll('.toast')];
+  if (shown.length >= MAX_TOASTS) (shown.find((t) => !t.classList.contains('toast-error')) || shown[0]).remove(); // 錯誤訊息盡量留著
   const el = document.createElement('div');
-  el.className = `toast toast-${type}`;
+  el.className = `toast toast-${type} toast-in`;
+  if (key) el.dataset.key = key;
+  setTimeout(() => el.classList.remove('toast-in'), 300);
   el.setAttribute('role', type === 'error' ? 'alert' : 'status');
   const sym = type === 'error' ? '⚠' : type === 'info' ? 'ℹ' : '✓';
   el.innerHTML = render(html`<span class="toast-sym" aria-hidden="true">${sym}</span><span class="toast-msg">${message}</span>${actionLabel ? html`<button type="button" class="btn btn-ghost btn-sm toast-action">${actionLabel}</button>` : ''}<button type="button" class="icon-btn toast-close" aria-label="關閉提示">${icon('x', { size: 16 })}</button>`);
@@ -46,13 +58,16 @@ const openDialogs = new Set();
 export function closeAllDialogs() { [...openDialogs].reverse().forEach((a) => a.close(null)); }
 /** 有沒有表單填到一半還沒儲存（例如點通知打開 App 時，不要蓋掉正在填的內容） */
 export const hasUnsavedDialog = () => [...openDialogs].some((a) => a.isDirty());
+const FIRST_FIELD = ['input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file])', 'select', 'textarea'].map((s) => `.modal-body ${s}`).join(', ');
 /**
  * openDialog：建立 <dialog>，處理防重複送出、欄位錯誤、失敗重試。
  * onSubmit(formData, form, api) 回傳 false 可保持開啟；丟出 ValidationError 會標示欄位。
+ * quiet：編輯既有資料時用，手機上打開先不跳出鍵盤（想改哪一格再點）。
+ * startDirty：一打開就帶著使用者輸入過的內容，關閉前要先確認。
  */
 export function openDialog({
   title, subtitle = '', body, submitLabel = '儲存', cancelLabel = '取消', danger = false, size = '',
-  onSubmit, hideSubmit = false, footer = null, actions = {}, onInput, onChange, onClose, initialFocus,
+  onSubmit, hideSubmit = false, footer = null, actions = {}, onInput, onChange, onClose, initialFocus, quiet = false, startDirty = false,
 }) {
   const dlg = document.createElement('dialog');
   dlg.className = `modal ${size}`;
@@ -61,14 +76,14 @@ export function openDialog({
   dlg.innerHTML = render(html`
     <form class="modal-form" novalidate>
       <header class="modal-head">
-        <div><h2 id="${titleId}" class="modal-title">${title}</h2>${subtitle ? html`<p class="modal-sub">${subtitle}</p>` : ''}</div>
+        <div><h2 id="${titleId}" class="modal-title" tabindex="-1">${title}</h2>${subtitle ? html`<div class="modal-sub">${subtitle}</div>` : ''}</div>
         <button type="button" class="icon-btn" data-dlg="close" aria-label="關閉對話框">${icon('x')}</button>
       </header>
       <div class="modal-body"></div>
       <div class="form-error" role="alert" hidden></div>
       <footer class="modal-foot">
         <div class="foot-extra"></div>
-        <button type="button" class="btn btn-ghost" data-dlg="close">${hideSubmit ? '關閉' : cancelLabel}</button>
+        <button type="button" class="btn btn-ghost foot-close" data-dlg="close">${hideSubmit ? '關閉' : cancelLabel}</button>
         ${hideSubmit ? '' : html`<button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-submit>${submitLabel}</button>`}
       </footer>
     </form>`);
@@ -79,7 +94,7 @@ export function openDialog({
   let busy = false;
   let closed = false;
   // 表單填了東西還沒儲存：點到背景、按「取消」或 ✕ 時先確認，避免手機上不小心點到外面就全部不見
-  let dirty = false;
+  let dirty = startDirty;
   const guarded = !!onSubmit && !hideSubmit;
   let resolveDone;
   const done = new Promise((r) => { resolveDone = r; });
@@ -93,13 +108,20 @@ export function openDialog({
       bodyEl.innerHTML = render(content);
       if (wasOpen) bodyEl.querySelector('details.more-opts')?.setAttribute('open', '');
     },
-    setFooter(content) { dlg.querySelector('.foot-extra').innerHTML = render(content); },
+    setFooter(content) {
+      const extra = dlg.querySelector('.foot-extra');
+      extra.innerHTML = render(content).trim();
+      // 只是看內容的對話框：底部有「編輯、刪除」時不再多放一個「關閉」（右上角就有 ✕）
+      if (hideSubmit) dlg.querySelector('.foot-close').hidden = !!extra.innerHTML;
+    },
     close(result) {
       if (closed) return;
       closed = true;
       openDialogs.delete(api);
       dlg.close();
+      const toasts = dlg.querySelector('#toasts');
       dlg.remove();
+      if (toasts) topLayer().appendChild(toasts); // 提示還沒消失：移回畫面上繼續顯示
       onClose?.(result);
       resolveDone(result);
     },
@@ -140,7 +162,8 @@ export function openDialog({
     api.clearErrors();
     if (submitBtn) { submitBtn.disabled = true; submitBtn.setAttribute('aria-busy', 'true'); submitBtn.dataset.label = submitBtn.textContent; submitBtn.textContent = '儲存中…'; }
     try {
-      await new Promise((r) => setTimeout(r, 120)); // 讓「儲存中」狀態可被看見
+      // 先讓畫面顯示「儲存中…」再開始存（資料很多時，存的瞬間畫面會停一下）
+      await new Promise((r) => { setTimeout(r, 60); requestAnimationFrame(() => setTimeout(r, 0)); });
       const res = await onSubmit(new FormData(form), form, api);
       if (res !== false) api.close(res ?? true);
     } catch (err) {
@@ -182,7 +205,8 @@ export function openDialog({
   document.body.appendChild(dlg);
   openDialogs.add(api);
   dlg.showModal();
-  const focusEl = (initialFocus && dlg.querySelector(initialFocus)) || dlg.querySelector('.modal-body input:not([type=hidden]):not([type=checkbox]):not([type=radio]), .modal-body select, .modal-body textarea');
+  const focusEl = quiet && window.matchMedia?.('(pointer: coarse)').matches ? dlg.querySelector('.modal-title')
+    : (initialFocus && dlg.querySelector(initialFocus)) || dlg.querySelector(FIRST_FIELD);
   (focusEl || dlg.querySelector('.modal-head .icon-btn')).focus();
   return api;
 }
@@ -221,9 +245,10 @@ export function moreOptions(content, { open = false, summary = '' } = {}) {
 
 const errSlot = (name) => html`<p class="field-error" data-error-for="${name}" aria-live="polite"></p>`;
 
-export function field({ label, name, type = 'text', value = '', required = false, hint = '', placeholder = '', attrs = '', wide = false, prefix = '' }) {
+/** half：手機上也和下一格並排（短欄位用，例如日期、數量） */
+export function field({ label, name, type = 'text', value = '', required = false, hint = '', placeholder = '', attrs = '', wide = false, half = false, prefix = '', cls = '' }) {
   const id = nextId(name);
-  return html`<div class="field ${wide ? 'field-wide' : ''}">
+  return html`<div class="field ${wide ? 'field-wide' : ''} ${half ? 'field-half' : ''} ${cls}">
     <label for="${id}">${label}${required ? html`<span class="req" aria-hidden="true"> *</span>` : ''}</label>
     <div class="${prefix ? 'input-prefix' : ''}">${prefix ? html`<span aria-hidden="true">${prefix}</span>` : ''}
     <input id="${id}" name="${name}" type="${type}" value="${value ?? ''}" ${required ? raw('required aria-required="true"') : ''} placeholder="${placeholder}" ${raw(attrs)} ${hint ? raw(`aria-describedby="${id}_h"`) : ''}></div>
@@ -237,9 +262,9 @@ export function textarea({ label, name, value = '', hint = '', rows = 3, placeho
     ${hint ? html`<p class="hint">${hint}</p>` : ''}${errSlot(name)}</div>`;
 }
 
-export function select({ label, name, options, value = '', hint = '', required = false, attrs = '', wide = false }) {
+export function select({ label, name, options, value = '', hint = '', required = false, attrs = '', wide = false, half = false }) {
   const id = nextId(name);
-  return html`<div class="field ${wide ? 'field-wide' : ''}"><label for="${id}">${label}${required ? html`<span class="req" aria-hidden="true"> *</span>` : ''}</label>
+  return html`<div class="field ${wide ? 'field-wide' : ''} ${half ? 'field-half' : ''}"><label for="${id}">${label}${required ? html`<span class="req" aria-hidden="true"> *</span>` : ''}</label>
     <select id="${id}" name="${name}" ${raw(attrs)}>${options.map(([v, l]) => html`<option value="${v ?? ''}" ${String(v ?? '') === String(value ?? '') ? raw('selected') : ''}>${l}</option>`)}</select>
     ${hint ? html`<p class="hint">${hint}</p>` : ''}${errSlot(name)}</div>`;
 }
@@ -248,6 +273,15 @@ export function checkbox({ label, name, checked = false, hint = '', value = 'on'
   const id = nextId(name);
   return html`<div class="check-field"><input type="checkbox" id="${id}" name="${name}" value="${value}" ${checked ? raw('checked') : ''} ${raw(attrs)}>
     <label for="${id}">${label}${hint ? html`<span class="hint">${hint}</span>` : ''}</label></div>`;
+}
+
+/** 兩三個短選項的單選，排成一條（支出／收入） */
+export function segments({ legend, name, options, value }) {
+  return html`<fieldset class="field field-wide"><legend class="sr-only">${legend}</legend>
+    <div class="seg-radio">${options.map(([v, l]) => {
+      const id = nextId(name);
+      return html`<span><input type="radio" id="${id}" name="${name}" value="${v}" ${String(v) === String(value) ? raw('checked') : ''}><label for="${id}">${l}</label></span>`;
+    })}</div></fieldset>`;
 }
 
 export function radios({ legend, name, options, value, hint = '', inline = true }) {

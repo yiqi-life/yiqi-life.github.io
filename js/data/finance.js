@@ -1,7 +1,7 @@
 // 分攤、結算與預算的純計算函式（不碰儲存，方便測試）。
 import { formatMoney } from '../lib/money.js?v=fbe633cf92';
 
-export const SPLIT_LABEL = { equal: '全體平均分攤', selected: '指定成員平均分攤', custom: '自訂金額' };
+export const SPLIT_LABEL = { equal: '大家平分', selected: '選人平分', custom: '自訂金額' };
 
 /** 平均分攤；無法整除的餘數由清單前面的人各多分 1 單位，總和必定等於 total */
 export function equalSplit(total, userIds) {

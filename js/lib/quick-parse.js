@@ -53,12 +53,12 @@ const CAT_RULES = {
   expense: [
     ['水電瓦斯', /水費|電費|瓦斯|水電|天然氣/],
     ['醫療', /看醫生|看診|回診|掛號|藥|醫院|診所|牙醫|復健|健檢|疫苗/],
-    ['交通', /油錢|加油|停車|捷運|公車|計程車|小黃|uber|高鐵|台鐵|火車|客運|悠遊卡|機票|過路費|etc|車資|機車|保養/i],
+    ['交通', /油錢|油費|加油|停車|捷運|公車|計程車|小黃|uber|高鐵|台鐵|火車|客運|悠遊卡|機票|車票|過路費|etc|車資|機車|修車|洗車|輪胎|保養/i],
     ['旅遊', /住宿|飯店|民宿|旅館|旅行|旅遊|出國|訂房/],
     ['娛樂', /電影|ktv|唱歌|遊戲|門票|演唱會|netflix|串流|展覽|遊樂園/i],
-    ['居家', /房租|租金|管理費|網路費|電話費|第四台|家具|修繕|維修|裝潢|家電/],
-    ['日用品', /全聯|好市多|costco|家樂福|大潤發|屈臣氏|康是美|衛生紙|洗衣|牙膏|洗髮|沐浴|垃圾袋|日用品|超市/i],
-    ['餐飲', /早餐|午餐|晚餐|宵夜|消夜|早午餐|吃|飯|餐|火鍋|咖啡|飲料|手搖|便當|麵|外送|下午茶|點心|甜點|燒肉|披薩|壽司|水果|菜|買菜|鹹酥雞|雞排/],
+    ['居家', /房租|租金|管理費|網路費|電話費|第四台|家具|修繕|維修|裝潢|家電|冰箱|冷氣|洗衣機|電視|沙發|床墊|棉被|枕頭|ikea|特力屋/i],
+    ['日用品', /全聯|好市多|costco|家樂福|大潤發|屈臣氏|康是美|寶雅|衛生紙|衛生棉|洗衣|洗碗精|牙膏|洗髮|沐浴|垃圾袋|尿布|電池|燈泡|日用品|超市/i],
+    ['餐飲', /早餐|午餐|晚餐|宵夜|消夜|早午餐|吃|飯|餐|火鍋|咖啡|飲料|手搖|奶茶|拿鐵|豆漿|牛奶|鮮奶|雞蛋|啤酒|便當|麵|外送|下午茶|點心|甜點|蛋糕|月餅|餅乾|零食|冰淇淋|料理|小吃|包子|饅頭|蛋餅|三明治|漢堡|水餃|滷味|天婦羅|燒肉|披薩|壽司|水果|菜|食材|鹹酥雞|炸雞|雞排|麥當勞|肯德基|星巴克/],
   ],
   income: [
     ['薪資', /薪水|薪資|獎金|年終|加班費/],
@@ -85,9 +85,14 @@ const NUM_CHARS = '[\\d,.零〇一二兩三四五六七八九十百千萬]';
 const PERIOD = '(凌晨|半夜|清晨|一早|早上|上午|早|中午|下午|午後|傍晚|晚上|晚間|夜裡|晚)';
 const PERIOD_WORD = /凌晨|半夜|清晨|一早|早上|上午|中午|下午|午後|傍晚|晚上|晚間|夜裡/;
 const SPLIT_END = '分(?:攤)?(?![別鐘店享手開數])';
+// 數字後面接這些字時不是金額（3天、2個、5點…）；但「天婦羅、點心、月餅」這類品名不算
+const NOT_MONEY = '(?!\\s*(?:[人個位次張瓶件樓歲公斤週號份]|杯(?!子)|碗(?!粿)|包(?!子|包)|年(?!菜|糕|貨)|月(?!餅|子餐)|天(?!婦)|日(?!用|本|式)|點(?!心)|小時|分(?!攤|給|著)))';
 const WD = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0, 末: 6 };
 
 function num(s) { const n = cnNumber(s); return n == null ? null : n; }
+const categoryOf = (kind, s) => (CAT_RULES[kind] || []).find(([, re]) => re.test(s))?.[0] || null;
+/** 只看文字猜分類名稱（一般表單依標題自動選分類用）；kind：expense、income、event；猜不到回傳 null */
+export const guessCategoryName = (kind, text) => categoryOf(kind, normalize(text));
 
 /** 依時段把「三點」換成 24 小時制；回傳 { h, guess }（guess＝沒講上午下午，是猜的） */
 function hour24(h, period) {
@@ -121,13 +126,14 @@ function addMinutes(t, mins) {
 export function parseQuick(text, { today, members = [], meId = null } = {}) {
   const src = normalize(text);
   let rest = src;
-  const take = (re, fn) => {
+  const take = (re, fn, keep = false) => {
     // 找到就把那段文字換成空白（避免日期、時間的數字被當成金額，也不留在標題裡）；fn 回傳 false 代表這個不算，繼續找下一個
+    // keep：第一個括號只是用來檢查「前面是什麼字」，要留在句子裡（舊版 iPhone 不支援 (?<!…) 這種寫法，所以改用這個方式）
     const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
     for (const m of rest.matchAll(g)) {
       const r = fn(...m);
       if (r === false) continue;
-      rest = `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}`;
+      rest = `${rest.slice(0, m.index)}${keep ? m[1] : ''} ${rest.slice(m.index + m[0].length)}`;
       return r ?? true;
     }
     return null;
@@ -151,7 +157,7 @@ export function parseQuick(text, { today, members = [], meId = null } = {}) {
   const ymd = new RegExp(`(\\d{4}|[〇零一二三四五六七八九]{4})\\s*[年/.-]\\s*${N2}\\s*[月/.-]\\s*${N2}\\s*[日號]?`);
   take(ymd, (m, y, mo, d) => { dspec = { y: num(y), m: num(mo), d: num(d) }; });
   if (!dspec) take(new RegExp(`${N2}\\s*月\\s*${N2}(?![\\d元塊.萬千百])\\s*[日號]?`), (m, mo, d) => { dspec = { m: num(mo), d: num(d) }; });
-  if (!dspec) take(/(?<![\d/])(\d{1,2})\s*\/\s*(\d{1,2})(?![\d/])/, (m, mo, d) => { dspec = { m: Number(mo), d: Number(d) }; });
+  if (!dspec) take(/(^|[^\d/])(\d{1,2})\s*\/\s*(\d{1,2})(?![\d/])/, (m, pre, mo, d) => { dspec = { m: Number(mo), d: Number(d) }; }, true);
   if (!dspec) {
     take(/大後天|大前天|後天|前天|明天|明日|今天|今日|昨天|昨日/, (m) => {
       dspec = { rel: { 大後天: 3, 大前天: -3, 後天: 2, 前天: -2, 明天: 1, 明日: 1, 今天: 0, 今日: 0, 昨天: -1, 昨日: -1 }[m] };
@@ -222,12 +228,12 @@ export function parseQuick(text, { today, members = [], meId = null } = {}) {
     rest = rest.replace(re, (m, n) => { const v = cnNumber(n); if (v == null || v <= 0) return m; amounts.push(v); return ' '; });
   }
   if (!amounts.length) {
-    const weak = [
-      /(?<![\d.])(\d[\d,]*(?:\.\d+)?)(?![\d,.])(?!\s*[人個份位次張杯碗瓶包件樓歲公斤年月週天日號點分小])/g,
-      /([一二兩三四五六七八九][零〇一二兩三四五六七八九十百千萬]*[百千萬][零〇一二兩三四五六七八九十百千萬]*)(?![人個份位次張杯碗瓶包件樓歲])/g,
+    const weak = [ // 第一個括號：數字前面的那個字，要原樣留著
+      new RegExp(`(^|[^\\d.])(\\d[\\d,]*(?:\\.\\d+)?)(?![\\d,.])${NOT_MONEY}`, 'g'),
+      /()([一二兩三四五六七八九][零〇一二兩三四五六七八九十百千萬]*[百千萬][零〇一二兩三四五六七八九十百千萬]*)(?![人個份位次張杯碗瓶包件樓歲])/g,
     ];
     for (const re of weak) {
-      rest = rest.replace(re, (m, n) => { const v = cnNumber(n); if (v == null || v <= 0) return m; amounts.push(v); return ' '; });
+      rest = rest.replace(re, (m, pre, n) => { const v = cnNumber(n); if (v == null || v <= 0) return m; amounts.push(v); return `${pre} `; });
     }
   }
   if (amounts.length) {
@@ -272,11 +278,14 @@ export function parseQuick(text, { today, members = [], meId = null } = {}) {
       payerKnown = true; payerId = who(a || b); split = { method: 'payer' };
     });
   }
-  // 「我跟俊榮分」「俊榮和美珠分」
-  const group = new RegExp(`(${nameOrMe}(?:\\s*[和跟與、,及]\\s*${nameOrMe})+)\\s*(?:兩個人|兩個|三個人|三個|[一二兩三四五六七八九\\d]\\s*個?人)?\\s*(?:一起)?(?:平均)?(?:平)?${SPLIT_END}`);
-  take(group, (m, list) => {
-    const ids = [...new Set(list.split(/[和跟與、,及\s]+/).map(who).filter(Boolean))];
-    if (ids.length) split = { method: 'selected', ids };
+  // 「我跟俊榮分」「俊榮和美珠分」「晚餐900跟俊榮分」（前面只有「跟」時，講話的人或付錢的人也算一份）
+  const subject = () => (payerKnown && payerId ? payerId : meId);
+  const idsIn = (s, re) => (s.match(new RegExp(re, 'g')) || []).map(who).filter(Boolean);
+  const group = new RegExp(`([和跟與]\\s*)?(${nameOrMe}(?:\\s*[和跟與、,及]?\\s*${nameOrMe})*)\\s*(?:兩個人|兩個|三個人|三個|[一二兩三四五六七八九\\d]\\s*個?人)?\\s*(?:一起)?(?:平均)?(?:平)?${SPLIT_END}`);
+  take(group, (m, lead, list) => {
+    const ids = [...new Set([...(lead ? [subject()] : []), ...idsIn(list, nameOrMe)])].filter(Boolean);
+    if (ids.length < 2) return false;
+    split = { method: 'selected', ids };
   });
   if (!split) {
     take(new RegExp(`(?:我們)?\\s*([一二兩三四五六七八九\\d])\\s*(?:個人|個|人)\\s*(?:一起)?(?:平均)?(?:平)?${SPLIT_END}`), (m, n) => {
@@ -289,13 +298,23 @@ export function parseQuick(text, { today, members = [], meId = null } = {}) {
     });
   }
   if (!split) {
-    take(new RegExp(`(?:大家|全家|全部的?人|所有人|全員|一起|平均)\\s*(?:平均)?(?:平)?${SPLIT_END}|平分|均分|平攤|AA|aa`), () => { split = { method: 'equal' }; });
+    take(new RegExp(`(?:大家|全家|全部的?人|所有人|全員)\\s*(?:一起)?(?:平均)?(?:平)?${SPLIT_END}`), () => { split = { method: 'equal' }; });
+  }
+  if (!split) {
+    take(new RegExp(`(?:一起|平均)\\s*(?:平均)?(?:平)?${SPLIT_END}|平分|均分|平攤|\\b[Aa]{2}\\b\\s*制?`), () => {
+      // 「跟俊榮吃飯900平分」：是跟俊榮兩個人分，不是全部的人（除非有講「大家」）
+      const withRe = nameAlt && new RegExp(`[和跟與陪帶約]\\s*((?:${nameAlt})(?:\\s*[和跟與、,及]?\\s*(?:${nameAlt}))*)`, 'g');
+      const mates = withRe && !ALL_RE.test(src) ? [...src.matchAll(withRe)].flatMap((x) => idsIn(x[1], nameAlt)) : [];
+      split = mates.length ? { method: 'selected', ids: [...new Set([subject(), ...mates])] } : { method: 'equal' };
+    });
   }
   if (!split) {
     take(/不用分|不分攤|不分|自己的|自己出|自己付|個人的|只有我/, () => { split = { method: 'payer' }; });
   }
+  if (!split) take(/(?:要|再|一起)?分攤/, () => {}); // 只講「分攤」沒講跟誰分：畫面會問，字不留在標題裡
   if (split?.ids) split.ids = split.ids.filter(Boolean);
   if (split?.ids && !split.ids.length) split = null;
+  if (split?.ids && split.ids.length > 1 && split.ids.length === members.length) split = { method: 'equal' };
 
   // 參加的人（行程）
   let participants = null;
@@ -378,8 +397,7 @@ export function parseQuick(text, { today, members = [], meId = null } = {}) {
   }
 
   // ── 分類 ──
-  const rules = CAT_RULES[isEvent ? 'event' : out.kind === 'income' ? 'income' : 'expense'] || [];
-  out.categoryName = rules.find(([, re]) => re.test(src))?.[0] || null;
+  out.categoryName = categoryOf(isEvent ? 'event' : out.kind === 'income' ? 'income' : 'expense', src);
 
   // ── 標題：拿掉已經用掉的部分與贅字 ──
   let title = rest
@@ -394,7 +412,7 @@ export function parseQuick(text, { today, members = [], meId = null } = {}) {
       .replace(/\s*(?:了|的|喔|哦|啦|吧|囉|耶|呢|一下|要|和|跟|，|,|、|。)+$/, '');
   }
   if (isEvent) title = title.replace(/^去(?=..)/, '');
-  title = title.replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '').replace(/\s{2,}/g, ' ').trim();
+  title = title.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1').replace(/\s{2,}/g, ' ').trim();
   out.title = title.slice(0, isEvent ? 60 : 40);
   return out;
 }

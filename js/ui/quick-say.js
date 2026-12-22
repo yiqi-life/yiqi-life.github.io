@@ -24,6 +24,8 @@ const timeLabel = (t) => {
   const p = h < 6 ? '凌晨' : h < 12 ? '上午' : h < 13 ? '中午' : h < 18 ? '下午' : '晚上';
   return `${p} ${h > 12 ? h - 12 : h || 12}:${t.slice(3)}`;
 };
+// 「下午 3:00（到 4:00）」：同一個時段就不用再講一次下午
+const endLabel = (start, end) => { const [p, t] = timeLabel(end).split(' '); return timeLabel(start).startsWith(p) ? t : `${p} ${t}`; };
 const plusHour = (t) => { const h = Number(t.slice(0, 2)); return h >= 23 ? '23:59' : `${String(h + 1).padStart(2, '0')}:${t.slice(3)}`; };
 
 /** 打開「說一句話」對話框（gid：要存到哪個空間） */
@@ -135,7 +137,7 @@ export function openQuickSay(ctx, { gid }) {
     { need: need.has('date'), hint: r.monthOnly ? `${Number(r.monthOnly.slice(5))}月的哪一天？` : '' }));
     if (r.isEvent) {
       parts.push(row('time', '時間', html`${chip('time', 'allday', '全天', r.time === 'allday')}
-        ${timeOptions(r).map((t) => chip('time', t, t === r.time ? `${timeLabel(t)}（到 ${r.endTime}）` : timeLabel(t), r.time === t))}
+        ${timeOptions(r).map((t) => chip('time', t, t === r.time ? `${timeLabel(t)}（到 ${endLabel(t, r.endTime)}）` : timeLabel(t), r.time === t))}
         <label class="say-chip say-pickdate">${icon('clock', { size: 15 })} 其他時間<input type="time" name="sayTime" value="${r.time && r.time !== 'allday' ? r.time : ''}" aria-label="選其他時間"></label>`,
       { need: need.has('time'), hint: r.timeDefaulted ? '沒講到時間，先選全天' : p.timeGuess && r.time === p.time ? '沒講上午或下午，請確認' : '' }));
       if (!personal) {
@@ -208,8 +210,8 @@ export function openQuickSay(ctx, { gid }) {
   function openFull() {
     const r = st.p?.text ? resolve() : null;
     api.close(null);
-    if (!r || !r.kind) { openTxForm(ctx, { gid, type: 'expense' }); return; }
-    const d = buildData(r);
+    if (!r || !r.kind) { openTxForm(ctx, { gid, type: 'expense', prefill: r ? { title: r.title } : null }); return; }
+    const d = { ...buildData(r), title: r.title };
     if (r.isEvent) {
       openEventForm(ctx, {
         gid, date: d.startDate || null,
@@ -268,7 +270,7 @@ export function openQuickSay(ctx, { gid }) {
       },
       toggle: (b) => {
         const { q, v } = b.dataset;
-        const cur = new Set(st.a[q] || []);
+        const cur = new Set(st.a[q] || resolve()[q] || []); // 從畫面上已經選的人開始加減（句子裡講到的人也算）
         if (cur.has(v)) cur.delete(v); else cur.add(v);
         st.a[q] = members.map((u) => u.id).filter((id) => cur.has(id));
         paint();
@@ -290,7 +292,7 @@ export function openQuickSay(ctx, { gid }) {
       if (r.isEvent) {
         const rec = repo.createEvent(gid, data);
         const others = rec.participants.filter((x) => x.userId !== me).length;
-        toast(`已新增行程「${rec.title}」${fmtShort(rec.startDate)}${others ? `，並在站內通知 ${others} 位參與者` : ''}`, {
+        toast(`已新增行程「${rec.title}」${fmtShort(rec.startDate)}${others ? `，並邀請了 ${others} 位成員` : ''}`, {
           actionLabel: '修改', onAction: () => openEventForm(ctx, { gid, event: repo.getEvent(rec.id) }),
         });
       } else {
